@@ -27,6 +27,7 @@ use flaresolverr_rs::error::ms_now;
 use flaresolverr_rs::server;
 use flaresolverr_rs::session::SessionRegistry;
 use flaresolverr_rs::AppState;
+use tower::ServiceExt; // for Router::oneshot
 
 const TARGET: &str = "https://nopecha.com/captcha/cloudflare";
 
