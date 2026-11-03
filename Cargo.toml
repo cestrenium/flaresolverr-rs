@@ -1,0 +1,83 @@
+[package]
+name = "flaresolverr-rs"
+version = "0.1.0"
+edition = "2021"
+description = "FlareSolverr-compatible API server backed by cfsolve (no real browser)"
+license = "MIT"
+repository = "https://github.com/cestrenium/flaresolverr-rs"
+default-run = "flaresolverr-rs"
+
+[[bin]]
+name = "flaresolverr-rs"
+path = "src/main.rs"
+
+[lib]
+name = "flaresolverr_rs"
+path = "src/lib.rs"
+
+[features]
+default = []
+# Enables the live external integration test against nopecha.com.
+# Off by default so `cargo test` does not hit the network.
+live-test = []
+
+[dependencies]
+# cfsolve is the challenge-solving backend (no real browser).
+# Path dependency to a sibling checkout of cfsolve (see README / BACKEND.md).
+# `default-features = false` is mandatory: the default `internals` feature
+# pulls in the capture-proxy/analysis toolchain we do not need.
+cfsolve = { path = "../cfsolve", default-features = false }
+
+# Async runtime
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "signal", "time", "net", "io-util"] }
+
+# HTTP server
+axum = { version = "0.8", features = ["http1"] }
+tower = "0.5"
+tower-http = { version = "0.6", features = ["cors", "trace"] }
+
+# Serialization
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+# CLI / config / logging / errors
+clap = { version = "4", features = ["derive", "env"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
+anyhow = "1"
+thiserror = "2"
+
+# Session management
+uuid = { version = "1", features = ["v4"] }
+dashmap = "6"
+
+# Async trait support for the dyn-safe Solver abstraction
+async-trait = "0.1"
+
+# URL parsing (re-used type from cfsolve's dependency tree)
+url = "2"
+
+# ---------------------------------------------------------------------------
+# cfsolve patches (MANDATORY). The vendored wreq / btls-sys / http2 add
+# Chrome-154 ClientHello fields (ML-DSA sigalgs, GREASE sigalgs, trust_anchors
+# extension) that the published crates cannot send. Without these patches
+# Cloudflare rejects the TLS fingerprint. Paths point into the sibling cfsolve
+# checkout. Must live in the root manifest.
+# ---------------------------------------------------------------------------
+[patch.crates-io]
+btls-sys = { path = "../cfsolve/vendor/btls-sys" }
+wreq     = { path = "../cfsolve/vendor/wreq" }
+http2    = { path = "../cfsolve/vendor/http2" }
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = true
+
+# Keep dev/debug builds small: full debug info for BoringSSL + cfsolve swells
+# the target dir to multiple GB. Line tables only for this crate; none for deps.
+[profile.dev]
+debug = "line-tables-only"
+[profile.dev.package."*"]
+debug = false
