@@ -120,3 +120,63 @@ jobs:
         env:
           CFSOLVE_PROFILE: ../cfsolve/profiles/safari-26-ios.json
         run: cargo test --test live_cloudflare --features live-test -- --ignored --nocapture
+
+  build-cross:
+    name: Cross build (${{ matrix.target }})
+    runs-on: ubuntu-22.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: aarch64-unknown-linux-gnu
+            apt_pkgs: gcc-aarch64-linux-gnu g++-aarch64-linux-gnu
+          - target: aarch64-linux-android
+            ndk: true
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake libclang-dev clang git unzip \
+            ${{ matrix.apt_pkgs }}
+      - name: Clone cfsolve backend
+        run: |
+          git clone --depth 1 https://github.com/chris124567/cfsolve.git ../cfsolve
+      - name: Add Rust target
+        run: rustup target add ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: ". -> target\n../cfsolve -> target"
+      - name: Install cargo-ndk
+        if: matrix.ndk
+        run: cargo install cargo-ndk
+      - name: Setup Android NDK r30
+        if: matrix.ndk
+        run: |
+          cd /tmp
+          curl -sLf -o ndk.zip https://dl.google.com/android/repository/android-ndk-r30-linux.zip
+          unzip -q ndk.zip -d "$HOME/"
+          echo "ANDROID_NDK_HOME=$HOME/android-ndk-r30" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_ROOT=$HOME/android-ndk-r30" >> "$GITHUB_ENV"
+      - name: Cross build (aarch64-unknown-linux-gnu)
+        if: matrix.target == 'aarch64-unknown-linux-gnu'
+        env:
+          CC_aarch64_unknown_linux-gnu: aarch64-linux-gnu-gcc
+          CXX_aarch64_unknown_linux-gnu: aarch64-linux-gnu-g++
+          AR_aarch64_unknown_linux-gnu: aarch64-linux-gnu-ar
+          # Tell bindgen/libclang to target aarch64-linux-gnu and use the
+          # cross toolchain's sysroot for headers.
+          BINDGEN_EXTRA_CLANG_ARGS_aarch64_unknown_linux-gnu: >-
+            --target=aarch64-linux-gnu
+            --sysroot=/usr/aarch64-linux-gnu
+            -I/usr/aarch64-linux-gnu/include
+        run: cargo build --release --target aarch64-unknown-linux-gnu
+      - name: Cross build (aarch64-linux-android, API 33, NDK r30)
+        if: matrix.ndk
+        run: cargo ndk -t arm64-v8a -P 33 -- build --release
+      - name: Upload cross binary
+        uses: actions/upload-artifact@b4b15b8c7c6ac21ea08fcf65892d2ee8f75cf882 # v4.4.3
+        with:
+          name: flaresolverr-rs-${{ matrix.target }}
+          path: target/${{ matrix.target }}/release/flaresolverr-rs
+          if-no-files-found: error

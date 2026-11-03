@@ -86,7 +86,8 @@ jobs:
       - name: Install system dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y cmake libclang-dev clang git
+          sudo apt-get install -y cmake libclang-dev clang git unzip \
+            gcc-aarch64-linux-gnu g++-aarch64-linux-gnu
           # sha256sum is part of coreutils (preinstalled on ubuntu runners)
 
       - name: Clone cfsolve backend
@@ -94,6 +95,22 @@ jobs:
 
       - name: Rust toolchain
         run: rustup show
+
+      - name: Add cross-compilation targets
+        run: |
+          rustup target add aarch64-unknown-linux-gnu
+          rustup target add aarch64-linux-android
+
+      - name: Install cargo-ndk
+        run: cargo install cargo-ndk
+
+      - name: Setup Android NDK r30
+        run: |
+          cd /tmp
+          curl -sLf -o ndk.zip https://dl.google.com/android/repository/android-ndk-r30-linux.zip
+          unzip -q ndk.zip -d "$HOME/"
+          echo "ANDROID_NDK_HOME=$HOME/android-ndk-r30" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_ROOT=$HOME/android-ndk-r30" >> "$GITHUB_ENV"
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
@@ -132,20 +149,40 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Build release binary
+      - name: Build release binary (x86_64)
         run: cargo build --release
+
+      - name: Cross build (aarch64-unknown-linux-gnu)
+        env:
+          CC_aarch64_unknown_linux-gnu: aarch64-linux-gnu-gcc
+          CXX_aarch64_unknown_linux-gnu: aarch64-linux-gnu-g++
+          AR_aarch64_unknown_linux-gnu: aarch64-linux-gnu-ar
+          BINDGEN_EXTRA_CLANG_ARGS_aarch64_unknown_linux-gnu: >-
+            --target=aarch64-linux-gnu
+            --sysroot=/usr/aarch64-linux-gnu
+            -I/usr/aarch64-linux-gnu/include
+        run: cargo build --release --target aarch64-unknown-linux-gnu
+
+      - name: Cross build (aarch64-linux-android, API 33, NDK r30)
+        run: cargo ndk -t arm64-v8a -P 33 -- build --release
 
       - name: Package artifacts
         run: |
           V="${{ steps.version.outputs.version }}"
           mkdir -p dist
+          # x86_64 linux
           cp target/release/flaresolverr-rs dist/flaresolverr-rs-${V}-linux-x86_64
-          # Include the cfsolve profile reference (users must clone cfsolve separately)
-          tar czf dist/flaresolverr-rs-${V}-linux-x86_64.tar.gz \
-            -C dist flaresolverr-rs-${V}-linux-x86_64
-          # Generate checksums
+          # aarch64 linux
+          cp target/aarch64-unknown-linux-gnu/release/flaresolverr-rs dist/flaresolverr-rs-${V}-linux-arm64
+          # aarch64 android
+          cp target/aarch64-linux-android/release/flaresolverr-rs dist/flaresolverr-rs-${V}-android-arm64
+          # Tarballs
           cd dist
-          sha256sum *.tar.gz flaresolverr-rs-${V}-linux-x86_64 > checksums-${V}.txt
+          tar czf flaresolverr-rs-${V}-linux-x86_64.tar.gz flaresolverr-rs-${V}-linux-x86_64
+          tar czf flaresolverr-rs-${V}-linux-arm64.tar.gz flaresolverr-rs-${V}-linux-arm64
+          tar czf flaresolverr-rs-${V}-android-arm64.tar.gz flaresolverr-rs-${V}-android-arm64
+          # Generate checksums for all artifacts
+          sha256sum *.tar.gz flaresolverr-rs-${V}-* > checksums-${V}.txt
           ls -la
 
       - name: Create draft release
@@ -158,8 +195,10 @@ jobs:
             --generate-notes \
             --target "$COMMIT_SHA" \
             --title "$V" \
-            ./dist/flaresolverr-rs-${V}-linux-x86_64.tar.gz \
+            ./dist/*.tar.gz \
             ./dist/flaresolverr-rs-${V}-linux-x86_64 \
+            ./dist/flaresolverr-rs-${V}-linux-arm64 \
+            ./dist/flaresolverr-rs-${V}-android-arm64 \
             ./dist/checksums-${V}.txt
           echo "Draft release $V created."
         env:
