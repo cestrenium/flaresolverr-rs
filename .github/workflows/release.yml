@@ -158,6 +158,9 @@ jobs:
           CXX_aarch64_unknown_linux-gnu: aarch64-linux-gnu-g++
           AR_aarch64_unknown_linux-gnu: aarch64-linux-gnu-ar
           CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER: rust-lld
+          CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_RUSTFLAGS: >-
+            -L native=/usr/aarch64-linux-gnu/lib
+            -L native=/usr/lib/gcc-cross/aarch64-linux-gnu/11
           BINDGEN_EXTRA_CLANG_ARGS_aarch64_unknown_linux-gnu: >-
             --target=aarch64-linux-gnu
             --sysroot=/usr/aarch64-linux-gnu

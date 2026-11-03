@@ -172,6 +172,12 @@ jobs:
           # `--fix-cortex-a53-843419` flag rustc emits for aarch64 and also
           # struggles with the `.rlib` archive format. rust-lld handles both.
           CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER: rust-lld
+          # rust-lld needs to find the aarch64 cross sysroot libraries
+          # (libstdc++, libgcc_s, etc.) that BoringSSL links against.
+          # Add the cross toolchain's lib dirs via RUSTFLAGS -Lnative.
+          CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_RUSTFLAGS: >-
+            -L native=/usr/aarch64-linux-gnu/lib
+            -L native=/usr/lib/gcc-cross/aarch64-linux-gnu/11
           # Tell bindgen/libclang to target aarch64-linux-gnu and use the
           # cross toolchain's sysroot for headers.
           BINDGEN_EXTRA_CLANG_ARGS_aarch64_unknown_linux-gnu: >-
