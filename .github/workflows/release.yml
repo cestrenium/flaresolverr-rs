@@ -1,0 +1,165 @@
+name: Release
+
+on:
+  push:
+    branches: [main]
+    tags: ['v0.*.*']
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Release version (e.g. v0.1.0). If omitted, derived from Cargo.toml.'
+        required: false
+        type: string
+      ref:
+        description: 'Git ref (branch/tag/SHA) to release from. Defaults to main.'
+        required: false
+        type: string
+        default: main
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+  LIBCLANG_PATH: /usr/lib/llvm-14/lib
+
+jobs:
+  # Gate: all required CI checks must pass before releasing.
+  ci-pass:
+    name: Verify CI passes
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.event.inputs.ref || github.ref }}
+      - name: Wait for CI to pass on this ref
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          REF="${{ github.event.inputs.ref || 'main' }}"
+          echo "Checking CI status on ref: $REF"
+          # Give CI a moment to start if this was just pushed
+          sleep 10
+          gh run list --branch "$REF" --workflow ci.yml --limit 1 --json databaseId,conclusion,status \
+            --jq '.[0]' > /tmp/run.json
+          RUN_ID=$(jq -r '.databaseId' /tmp/run.json)
+          STATUS=$(jq -r '.status' /tmp/run.json)
+          echo "Latest CI run: $RUN_ID status=$STATUS"
+          if [ -z "$RUN_ID" ] || [ "$RUN_ID" = "null" ]; then
+            echo "::error::No CI run found on $REF. Push a commit first."
+            exit 1
+          fi
+          # Wait for completion (up to 30 min)
+          for i in $(seq 1 60); do
+            gh run view "$RUN_ID" --json status,conclusion --jq '{status,conclusion}' > /tmp/run_status.json
+            S=$(jq -r '.status' /tmp/run_status.json)
+            C=$(jq -r '.conclusion' /tmp/run_status.json)
+            echo "poll $i: status=$S conclusion=$C"
+            if [ "$S" = "completed" ]; then
+              if [ "$C" = "success" ]; then
+                echo "CI passed."
+                exit 0
+              else
+                echo "::error::CI concluded with: $C"
+                gh run view "$RUN_ID" --log-failed || true
+                exit 1
+              fi
+            fi
+            sleep 30
+          done
+          echo "::error::CI did not complete within 30 minutes"
+          exit 1
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  build-release:
+    name: Build and draft release
+    needs: ci-pass
+    runs-on: ubuntu-22.04
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.event.inputs.ref || github.ref }}
+          fetch-depth: 0
+
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake libclang-dev clang git sha256sum
+
+      - name: Clone cfsolve backend
+        run: git clone --depth 1 https://github.com/chris124567/cfsolve.git ../cfsolve
+
+      - name: Rust toolchain
+        run: rustup show
+
+      - uses: Swatinem/rust-cache@82a92a6e8ace405e8e51aa87be38a319d9199c7a # v2.8.0
+        with:
+          workspaces: ". -> target\n../cfsolve -> target"
+
+      - name: Determine version
+        id: version
+        run: |
+          if [ -n "${{ github.event.inputs.version }}" ]; then
+            V="${{ github.event.inputs.version }}"
+          else
+            # Read from Cargo.toml
+            CARGO_VER=$(grep '^version' Cargo.toml | head -1 | sed 's/.*"\(.*\)".*/\1/')
+            V="v${CARGO_VER}"
+          fi
+          # Validate v0.x.x format
+          if ! echo "$V" | grep -qE '^v0\.[0-9]+\.[0-9]+$'; then
+            echo "::error::Version '$V' does not match v0.x.x"
+            exit 1
+          fi
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+          echo "Release version: $V"
+
+      - name: Check tag does not already exist
+        run: |
+          V="${{ steps.version.outputs.version }}"
+          if gh release view "$V" >/dev/null 2>&1; then
+            echo "::error::Release $V already exists"
+            exit 1
+          fi
+          if git rev-parse "refs/tags/$V" >/dev/null 2>&1; then
+            echo "::error::Tag $V already exists"
+            exit 1
+          fi
+          echo "Tag $V is available."
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build release binary
+        run: cargo build --release
+
+      - name: Package artifacts
+        run: |
+          V="${{ steps.version.outputs.version }}"
+          mkdir -p dist
+          cp target/release/flaresolverr-rs dist/flaresolverr-rs-${V}-linux-x86_64
+          # Include the cfsolve profile reference (users must clone cfsolve separately)
+          tar czf dist/flaresolverr-rs-${V}-linux-x86_64.tar.gz \
+            -C dist flaresolverr-rs-${V}-linux-x86_64
+          # Generate checksums
+          cd dist
+          sha256sum *.tar.gz flaresolverr-rs-${V}-linux-x86_64 > checksums-${V}.txt
+          ls -la
+
+      - name: Create draft release
+        run: |
+          V="${{ steps.version.outputs.version }}"
+          COMMIT_SHA=$(git rev-parse HEAD)
+          echo "Creating draft release $V from commit $COMMIT_SHA"
+          gh release create "$V" \
+            --draft \
+            --generate-notes \
+            --target "$COMMIT_SHA" \
+            --title "$V" \
+            ./dist/flaresolverr-rs-${V}-linux-x86_64.tar.gz \
+            ./dist/flaresolverr-rs-${V}-linux-x86_64 \
+            ./dist/checksums-${V}.txt
+          echo "Draft release $V created."
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
