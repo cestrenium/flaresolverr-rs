@@ -4,6 +4,38 @@ All notable development milestones for `flaresolverr-rs`. Dates are UTC.
 
 ## [Unreleased]
 
+### 2026-11-04 — Cross-compilation: linux-arm64 + android-aarch64
+
+- **2026-11-04**: Added two cross-compilation targets (commit `50d92df`):
+  - `aarch64-unknown-linux-gnu` (Linux ARM64)
+  - `aarch64-linux-android` (Android AArch64, NDK r30, API 33, cargo-ndk)
+- Applied the `cfsolve-android-aarch64-api33-ndk-r30.patch` to
+  `vendor/btls-sys/build/main.rs` so bindgen passes the versioned LLVM
+  target triple (e.g. `aarch64-linux-android33`) that NDK r26+ requires.
+  The patch reads `ANDROID_PLATFORM`/`ANDROID_NATIVE_API_LEVEL` (set by
+  cargo-ndk) and appends the API level to the target triple.
+- CI `build-cross` matrix job builds both targets and uploads artifacts.
+- Release workflow builds all three targets (x86_64, linux-arm64,
+  android-arm64) and includes them in the draft release.
+- **Key fixes** during cross-build bring-up:
+  - `CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=rust-lld` — the GNU
+    cross-linker (BFD ld) rejects `--fix-cortex-a53-843419` and `.rlib`
+    archives; rust-lld handles both.
+  - `CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_RUSTFLAGS=-L native=...` —
+    rust-lld needs the cross sysroot lib paths for `-lstdc++` etc.
+  - CMake toolchain file (`/tmp/aarch64-linux-gnu.toolchain.cmake`) —
+    without it, BoringSSL's cmake build compiled for the host (x86_64)
+    instead of aarch64, producing `.o` files incompatible with
+    `elf64-littleaarch64`. btls-sys checks for `CMAKE_TOOLCHAIN_FILE`
+    and, if set, lets cmake-rs use it directly.
+- **Android aarch64 cross-build verified locally** with cargo-ndk 4.1.2
+  (`cargo ndk -t arm64-v8a -P 33 -- build`).
+- **CI green** (run `41729598224`): both cross-builds pass.
+  - ✓ Cross build (aarch64-linux-android) in 10m5s
+  - ✓ Cross build (aarch64-unknown-linux-gnu) in 15m45s
+- **Release green** (run `41729598223`): draft release v0.1.0 includes
+  all 3 target binaries + tarballs + checksums.
+
 ### 2026-11-04 — CI green; draft release v0.1.0 created
 
 - **2026-11-04**: Fixed three CI issues that prevented workflows from going
