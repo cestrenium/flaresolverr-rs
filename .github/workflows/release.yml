@@ -157,7 +157,7 @@ jobs:
           CC_aarch64_unknown_linux-gnu: aarch64-linux-gnu-gcc
           CXX_aarch64_unknown_linux-gnu: aarch64-linux-gnu-g++
           AR_aarch64_unknown_linux-gnu: aarch64-linux-gnu-ar
-          CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER: aarch64-linux-gnu-gcc
+          CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER: rust-lld
           BINDGEN_EXTRA_CLANG_ARGS_aarch64_unknown_linux-gnu: >-
             --target=aarch64-linux-gnu
             --sysroot=/usr/aarch64-linux-gnu

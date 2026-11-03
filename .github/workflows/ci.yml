@@ -147,6 +147,9 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: ". -> target\n../cfsolve -> target"
+          # Include the target triple in the cache key so cross-compilation
+          # artifacts don't collide with the native x86_64 build's cache.
+          key: cross-${{ matrix.target }}
       - name: Install cargo-ndk
         if: matrix.ndk
         run: cargo install cargo-ndk
@@ -164,10 +167,11 @@ jobs:
           CC_aarch64_unknown_linux-gnu: aarch64-linux-gnu-gcc
           CXX_aarch64_unknown_linux-gnu: aarch64-linux-gnu-g++
           AR_aarch64_unknown_linux-gnu: aarch64-linux-gnu-ar
-          # Tell cargo to use the aarch64 cross-linker (the host `cc` would
-          # otherwise be used and pass --fix-cortex-a53-843419, which rust-lld
-          # rejects on non-AArch64 hosts).
-          CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER: aarch64-linux-gnu-gcc
+          # Use rust-lld (bundled with rustc) as the final linker. The GNU
+          # cross-linker (aarch64-linux-gnu-gcc / BFD ld) rejects the
+          # `--fix-cortex-a53-843419` flag rustc emits for aarch64 and also
+          # struggles with the `.rlib` archive format. rust-lld handles both.
+          CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER: rust-lld
           # Tell bindgen/libclang to target aarch64-linux-gnu and use the
           # cross toolchain's sysroot for headers.
           BINDGEN_EXTRA_CLANG_ARGS_aarch64_unknown_linux-gnu: >-
