@@ -4,6 +4,18 @@ All notable development milestones for `flaresolverr-rs`. Dates are UTC.
 
 ## [Unreleased]
 
+### 2026-11-04 — Bundle patched vendor + LTO change
+
+- **2026-11-04**: Copied cfsolve's patched `vendor/` directory (wreq, btls-sys,
+  http2 — 32 MB, ~1600 files) into the repo root so the Chrome-154 TLS
+  fingerprint patches are self-contained. Updated `[patch.crates-io]` paths
+  from `../cfsolve/vendor/*` to `vendor/*`. The cfsolve crate *source* remains
+  a path dependency at `../cfsolve`. Commit `a11515c` on `main`.
+- **2026-11-04**: Changed release profile `lto = "thin"` → `lto = true` for
+  maximum cross-crate optimization. `codegen-units = 1` retained. Verified
+  `cargo check --lib --bins`, `cargo clippy -D warnings`, and `cargo test`
+  (47/47) all pass with the new configuration.
+
 ### Phase 1 — Inspect (completed)
 
 - **2026-11-03**: Authenticated GitHub CLI with the recovered PAT. Token decoded

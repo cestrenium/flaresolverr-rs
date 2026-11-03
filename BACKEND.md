@@ -13,8 +13,10 @@ WebDriver, no Chrome/Chromium**.
 ## Dependency setup
 
 `cfsolve` is **not on crates.io**. It must be a path or git dependency. We use a
-**path dependency** to a sibling checkout (`../cfsolve`), matching the approach
-documented in cfsolve's own README.
+**path dependency** to a sibling checkout (`../cfsolve`) for the crate source,
+and **bundle the patched dependencies** (wreq, btls-sys, http2) directly in this
+repo's `vendor/` directory so the Chrome-154 TLS fingerprint patches are
+self-contained.
 
 `Cargo.toml` (root manifest — `[patch]` only honored here):
 
@@ -24,18 +26,21 @@ cfsolve = { path = "../cfsolve", default-features = false }
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "signal", "time"] }
 
 [patch.crates-io]
-btls-sys = { path = "../cfsolve/vendor/btls-sys" }
-wreq     = { path = "../cfsolve/vendor/wreq" }
-http2    = { path = "../cfsolve/vendor/http2" }
+btls-sys = { path = "vendor/btls-sys" }
+wreq     = { path = "vendor/wreq" }
+http2    = { path = "vendor/http2" }
 ```
 
 - `default-features = false` is **mandatory**. The default `internals` feature
   pulls in the capture-proxy + analysis toolchain (hyper, rustls, rcgen, …)
   which is not needed for solving and bloats the build.
-- The `[patch.crates-io]` block **must** be copied into the consumer's root
-  manifest. The vendored `wreq`/`btls-sys`/`http2` add Chrome-154 ClientHello
-  fields that the published crates cannot send. Without the patch, Cloudflare
-  rejects the TLS fingerprint.
+- The `[patch.crates-io]` block **must** live in the root manifest. The vendored
+  `wreq`/`btls-sys`/`http2` (copied from `cfsolve/vendor/` into this repo's
+  `vendor/`) add Chrome-154 ClientHello fields that the published crates cannot
+  send. Without the patch, Cloudflare rejects the TLS fingerprint.
+- The `vendor/` directory is committed to the repo (32 MB, ~1600 files) so no
+  separate cfsolve vendor checkout is required for the patches. The cfsolve
+  crate *source* is still a path dependency at `../cfsolve`.
 
 ## Build requirements
 
