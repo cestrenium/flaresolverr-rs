@@ -164,6 +164,10 @@ jobs:
           CC_aarch64_unknown_linux-gnu: aarch64-linux-gnu-gcc
           CXX_aarch64_unknown_linux-gnu: aarch64-linux-gnu-g++
           AR_aarch64_unknown_linux-gnu: aarch64-linux-gnu-ar
+          # Tell cargo to use the aarch64 cross-linker (the host `cc` would
+          # otherwise be used and pass --fix-cortex-a53-843419, which rust-lld
+          # rejects on non-AArch64 hosts).
+          CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER: aarch64-linux-gnu-gcc
           # Tell bindgen/libclang to target aarch64-linux-gnu and use the
           # cross toolchain's sysroot for headers.
           BINDGEN_EXTRA_CLANG_ARGS_aarch64_unknown_linux-gnu: >-
