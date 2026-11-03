@@ -86,7 +86,8 @@ jobs:
       - name: Install system dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y cmake libclang-dev clang git sha256sum
+          sudo apt-get install -y cmake libclang-dev clang git
+          # sha256sum is part of coreutils (preinstalled on ubuntu runners)
 
       - name: Clone cfsolve backend
         run: git clone --depth 1 https://github.com/chris124567/cfsolve.git ../cfsolve
