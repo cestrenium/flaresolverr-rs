@@ -169,12 +169,10 @@ jobs:
           AR_aarch64_unknown_linux-gnu: aarch64-linux-gnu-ar
           # Use rust-lld (bundled with rustc) as the final linker. The GNU
           # cross-linker (aarch64-linux-gnu-gcc / BFD ld) rejects the
-          # `--fix-cortex-a53-843419` flag rustc emits for aarch64 and also
-          # struggles with the `.rlib` archive format. rust-lld handles both.
+          # `--fix-cortex-a53-843419` flag rustc emits for aarch64.
           CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER: rust-lld
           # rust-lld needs to find the aarch64 cross sysroot libraries
           # (libstdc++, libgcc_s, etc.) that BoringSSL links against.
-          # Add the cross toolchain's lib dirs via RUSTFLAGS -Lnative.
           CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_RUSTFLAGS: >-
             -L native=/usr/aarch64-linux-gnu/lib
             -L native=/usr/lib/gcc-cross/aarch64-linux-gnu/11
@@ -184,7 +182,25 @@ jobs:
             --target=aarch64-linux-gnu
             --sysroot=/usr/aarch64-linux-gnu
             -I/usr/aarch64-linux-gnu/include
-        run: cargo build --release --target aarch64-unknown-linux-gnu
+        run: |
+          # Create a CMake toolchain file so BoringSSL's cmake build fully
+          # cross-compiles for aarch64 (cmake-rs's cc-detection alone doesn't
+          # always propagate the cross compiler to all BoringSSL targets).
+          cat > /tmp/aarch64-linux-gnu.toolchain.cmake <<'TCM'
+          set(CMAKE_SYSTEM_NAME Linux)
+          set(CMAKE_SYSTEM_PROCESSOR aarch64)
+          set(CMAKE_C_COMPILER aarch64-linux-gnu-gcc)
+          set(CMAKE_CXX_COMPILER aarch64-linux-gnu-g++)
+          set(CMAKE_ASM_COMPILER aarch64-linux-gnu-gcc)
+          set(CMAKE_AR aarch64-linux-gnu-ar)
+          set(CMAKE_RANLIB aarch64-linux-gnu-ranlib)
+          set(CMAKE_FIND_ROOT_PATH /usr/aarch64-linux-gnu)
+          set(CMAKE_FIND_ROOT_PATH_MODE_PROGRAM NEVER)
+          set(CMAKE_FIND_ROOT_PATH_MODE_LIBRARY ONLY)
+          set(CMAKE_FIND_ROOT_PATH_MODE_INCLUDE ONLY)
+          TCM
+          export CMAKE_TOOLCHAIN_FILE=/tmp/aarch64-linux-gnu.toolchain.cmake
+          cargo build --release --target aarch64-unknown-linux-gnu
       - name: Cross build (aarch64-linux-android, API 33, NDK r30)
         if: matrix.ndk
         run: cargo ndk -t arm64-v8a -P 33 -- build --release
