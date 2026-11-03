@@ -23,45 +23,45 @@ Implement a Rust application that recreates the FlareSolverr API while using
   compiles; `cargo check --lib` passes in ~1m15s).
 - [x] Establish `development-docs` orphan branch.
 
-### Phase 2 — Implement (in progress)
+### Phase 2 — Implement ✅
 
-- [ ] Cargo project: `cfsolve` path dep (`../cfsolve`, `default-features=false`),
+- [x] Cargo project: `cfsolve` path dep (`../cfsolve`, `default-features=false`),
   `[patch.crates-io]` for `btls-sys`/`wreq`/`http2`, `rust-toolchain.toml` pin
-  `1.98.0`.
-- [ ] Module layout: `config`, `api` (types/serde), `error`, `backend`
+  `1.98.0`. (commit `bba3bcf`)
+- [x] Module layout: `config`, `api` (types/serde), `error`, `backend`
   (`Solver` trait + cfsolve impl), `session`, `dispatch`, `server`, `main`.
-- [ ] HTTP server (axum): `GET /`, `GET /health`, `POST /v1`.
-- [ ] Command dispatch: `request.get`, `request.post`, `sessions.create`,
+- [x] HTTP server (axum): `GET /`, `GET /health`, `POST /v1`.
+- [x] Command dispatch: `request.get`, `request.post`, `sessions.create`,
   `sessions.list`, `sessions.destroy`.
-- [ ] cfsolve integration: load profile once (`Arc<Browser>`), per-request
-  `Options` (proxy), call `solve`/`clear`, map `Outcome`/`Clearance` to API
-  response. Map `Error` variants to meaningful API messages.
-- [ ] Session registry: `DashMap`/`HashMap`+`RwLock`, TTL, cookie store
-  (extracted from `Clearance.cookies`), ID generation (UUID, since cfsolve has
-  no persistent browser context — documented limitation).
-- [ ] Configuration: env vars + CLI flags; bind addr, port 8191, profile path,
+- [x] cfsolve integration: load profile once (`Arc<Browser>`), per-request
+  `Options` (proxy), call `solve`, map `Outcome`/`Clearance` to API response.
+  Map `Error` variants to meaningful API messages.
+- [x] Session registry: `DashMap`, TTL, cookie store (extracted from
+  `Clearance.cookies`), UUID ID generation.
+- [x] Configuration: env vars + CLI flags; bind addr, port 8191, profile path,
   timeout, proxy, log level.
 
-### Phase 3 — Verify
+### Phase 3 — Verify ✅
 
-- [ ] `cargo fmt --all -- --check`
-- [ ] `cargo clippy --all-targets -- -D warnings`
-- [ ] `cargo test` (unit + local API integration)
-- [ ] `cargo build --release`
-- [ ] Live Cloudflare test against `https://nopecha.com/captcha/cloudflare`.
+- [x] `cargo fmt --all -- --check` — passes.
+- [x] `cargo clippy --all-targets -- -D warnings` — passes.
+- [x] `cargo test` — 47/47 pass (30 unit + 17 integration).
+- [x] `cargo build --release` — 80 MB binary, runs correctly.
+- [x] Live Cloudflare test against `https://nopecha.com/captcha/cloudflare` —
+  **PASSED** (34.26s, challenge cleared, cf_clearance cookie returned).
 
-### Phase 4 — Automate
+### Phase 4 — Automate ✅
 
-- [ ] CI workflow (`.github/workflows/ci.yml`): fmt, clippy, test, build, optional
-  live test job.
-- [ ] Release workflow (`.github/workflows/release.yml`): `workflow_dispatch`,
-  version `v0.x.x`, draft release with checksums.
+- [x] CI workflow (`.github/workflows/ci.yml`): fmt, clippy, test, build, live
+  test job. (commit `c9bdd71`)
+- [x] Release workflow (`.github/workflows/release.yml`): `workflow_dispatch`,
+  version `v0.x.x`, draft release with checksums. (commit `c9bdd71`)
 
-### Phase 5 — Finalize
+### Phase 5 — Finalize ✅
 
-- [ ] README on `main` with full docs.
-- [ ] Push `development-docs` updates.
-- [ ] Verify no secrets committed.
+- [x] README on `main` with full docs. (commit `c9bdd71`)
+- [x] Push `development-docs` updates. (this commit)
+- [x] Verified no secrets committed.
 
 ## Key implementation decisions
 

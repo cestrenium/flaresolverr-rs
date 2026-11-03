@@ -30,12 +30,65 @@ All notable development milestones for `flaresolverr-rs`. Dates are UTC.
   development-docs`); confirmed blank (no inherited source code). Pushed to
   origin.
 
-### Phase 2 — Implement (in progress)
+### Phase 2 — Implement (completed)
 
-- (pending) Cargo project scaffold + cfsolve path dependency + patch block.
-- (pending) HTTP API + command dispatch + cfsolve backend + sessions + config.
-- (pending) Unit + integration + live tests.
+- **2026-11-03**: Cargo project scaffolded with cfsolve path dependency
+  (`default-features = false`) + mandatory `[patch.crates-io]` for
+  `btls-sys`/`wreq`/`http2` (Chrome-154 TLS fingerprint). `rust-toolchain.toml`
+  pins Rust 1.98.0. Commit `bba3bcf` on `main`.
+- **2026-11-03**: Implemented all modules: `api` (request/response types, serde
+  with camelCase JSON, validation), `error` (cfsolve::Error → BackendError → 
+  ApiError mapping), `config` (CLI flags + env vars), `backend` (Solver trait +
+  CfsolveSolver wrapping `Arc<cfsolve::Browser>`, cookie extraction), `session`
+  (DashMap registry, TTL, cookie store), `dispatch` (command routing), `server`
+  (axum router: GET /, GET /health, POST /v1), `main` (startup, profile load,
+  graceful shutdown).
+- **2026-11-03**: Fixed serde camelCase renames (`maxTimeout`, `postData`,
+  `contentType`, `startTimestamp`, `endTimestamp`), added `#[serde(default)]`
+  to `cmd` for proper validation, fixed `DashMap::get_mut` Arc replacement in
+  `store_cookies`, added `is_empty()` for clippy.
 
-### Phase 3–5
+### Phase 3 — Verify (completed)
 
-- (pending) Verify, automate CI/release, finalize README + docs.
+- **2026-11-03**: `cargo fmt --all -- --check` — passes.
+- **2026-11-03**: `cargo clippy --all-targets -- -D warnings` — passes (0
+  warnings in our code; 5 pre-existing warnings in vendored `btls-sys`).
+- **2026-11-03**: `cargo test` — **47/47 pass** (30 unit + 17 local API
+  integration tests with mock solver).
+- **2026-11-03**: `cargo build --release` — succeeds (80 MB binary,
+  `flaresolverr-rs v0.1.0`). Verified `--help` and `--version` output.
+- **2026-11-03**: **Live Cloudflare test PASSED.** Target:
+  `https://nopecha.com/captcha/cloudflare`. Profile:
+  `safari-26-ios.json`. Result: `status:"ok"`, `"Challenge solved successfully"`,
+  solved in 34.26s, 1 cookie returned (`cf_clearance`), body 142,003 bytes,
+  final URL `https://nopecha.com/captcha` (challenge cleared, redirect followed).
+  Commit `16ca111` on `main`.
+
+### Phase 4 — Automate (completed)
+
+- **2026-11-03**: CI workflow (`.github/workflows/ci.yml`): fmt, clippy
+  (`-D warnings`), test, release build with artifact upload, live Cloudflare
+  test (separate job). Actions pinned to commit SHAs. Triggered on push/PR to
+  `main` + `workflow_dispatch`. Commit `c9bdd71`.
+- **2026-11-03**: Release workflow (`.github/workflows/release.yml`): gates on
+  CI passing, validates `v0.x.x` format, checks tag collision, builds binary +
+  tarball + SHA-256 checksums, creates draft release with `--generate-notes`.
+  Supports `workflow_dispatch` with optional version input. Commit `c9bdd71`.
+
+### Phase 5 — Finalize (completed)
+
+- **2026-11-03**: README.md on `main` with full documentation (endpoints,
+  commands, config, build instructions, usage examples, session behavior, known
+  limitations, testing instructions, CI/release docs). Commit `c9bdd71`.
+- **2026-11-03**: All development docs updated on `development-docs` branch.
+- **2026-11-03**: Verified no credentials committed (PAT only in `gh` config,
+  never in source or git history).
+
+### Key commits on `main`
+
+| SHA | Description |
+| --- | --- |
+| `3f6c5f6` | Initial commit (LICENSE) |
+| `bba3bcf` | feat: implement FlareSolverr-compatible API with cfsolve backend |
+| `c9bdd71` | docs: add README and CI/release workflows |
+| `16ca111` | fix: add tower::ServiceExt import to live test |

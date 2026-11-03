@@ -102,4 +102,36 @@ The CI `live-test` job runs it explicitly.
 
 ## Results log
 
-Recorded in `CHANGELOG.md` per milestone.
+### 2026-11-03 — All tests passing
+
+**Unit tests**: 30/30 pass (api validation, dispatch routing, session create/list/
+destroy/TTL/max, config defaults, backend helpers).
+
+**Local API integration tests**: 17/17 pass (GET /, GET /health, POST /v1 with
+all commands, invalid JSON, missing params, unknown command, wrong content-type,
+session lifecycle, backend failure resilience, legacy POST /).
+
+**Clippy**: 0 warnings in our code (`cargo clippy --all-targets -- -D warnings`
+passes). 5 pre-existing warnings in vendored `btls-sys` (unrelated to our code).
+
+**Format**: `cargo fmt --all -- --check` passes.
+
+**Release build**: `cargo build --release` produces an 80 MB binary. Verified
+`--help` and `--version` output. Binary runs correctly.
+
+### 2026-11-03 — Live Cloudflare test PASSED
+
+- **Target**: `https://nopecha.com/captcha/cloudflare`
+- **Profile**: `../cfsolve/profiles/safari-26-ios.json` (Safari iOS 26.2)
+- **Backend UA**: `Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X)
+  AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.6.2 Mobile/15E148
+  Safari/604.1`
+- **Duration**: 34.26s
+- **HTTP status**: 200 OK
+- **JSON status**: `"ok"`
+- **Message**: `"Challenge solved successfully"`
+- **Solution**: url=`https://nopecha.com/captcha` (challenge cleared, redirect
+  followed), cookies=1 (`cf_clearance`), body_len=142,003 bytes
+- **Conclusion**: The challenge was cleared by cfsolve. The response is a
+  structurally valid FlareSolverr-compatible response. No hardcoded tokens or
+  cookies were used.
