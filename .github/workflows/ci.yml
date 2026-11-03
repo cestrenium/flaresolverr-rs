@@ -41,7 +41,7 @@ jobs:
           git clone --depth 1 https://github.com/chris124567/cfsolve.git ../cfsolve
       - name: Rust toolchain
         run: rustup show
-      - uses: Swatinem/rust-cache@82a92a6e8ace405e8e51aa87be38a319d9199c7a # v2.8.0
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: ". -> target\n../cfsolve -> target"
       - name: Clippy (warnings as errors)
@@ -61,7 +61,7 @@ jobs:
           git clone --depth 1 https://github.com/chris124567/cfsolve.git ../cfsolve
       - name: Rust toolchain
         run: rustup show
-      - uses: Swatinem/rust-cache@82a92a6e8ace405e8e51aa87be38a319d9199c7a # v2.8.0
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: ". -> target\n../cfsolve -> target"
       - name: Run tests
@@ -81,7 +81,7 @@ jobs:
           git clone --depth 1 https://github.com/chris124567/cfsolve.git ../cfsolve
       - name: Rust toolchain
         run: rustup show
-      - uses: Swatinem/rust-cache@82a92a6e8ace405e8e51aa87be38a319d9199c7a # v2.8.0
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: ". -> target\n../cfsolve -> target"
       - name: Build release binary
@@ -108,7 +108,7 @@ jobs:
           git clone --depth 1 https://github.com/chris124567/cfsolve.git ../cfsolve
       - name: Rust toolchain
         run: rustup show
-      - uses: Swatinem/rust-cache@82a92a6e8ace405e8e51aa87be38a319d9199c7a # v2.8.0
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: ". -> target\n../cfsolve -> target"
       - name: Run live Cloudflare test
