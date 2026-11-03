@@ -61,17 +61,19 @@ url = "2"
 # cfsolve patches (MANDATORY). The vendored wreq / btls-sys / http2 add
 # Chrome-154 ClientHello fields (ML-DSA sigalgs, GREASE sigalgs, trust_anchors
 # extension) that the published crates cannot send. Without these patches
-# Cloudflare rejects the TLS fingerprint. Paths point into the sibling cfsolve
-# checkout. Must live in the root manifest.
+# Cloudflare rejects the TLS fingerprint. The patched sources are copied into
+# the `vendor/` directory at the repo root so the repository is self-contained
+# (no sibling cfsolve checkout required for the patches). Must live in the
+# root manifest.
 # ---------------------------------------------------------------------------
 [patch.crates-io]
-btls-sys = { path = "../cfsolve/vendor/btls-sys" }
-wreq     = { path = "../cfsolve/vendor/wreq" }
-http2    = { path = "../cfsolve/vendor/http2" }
+btls-sys = { path = "vendor/btls-sys" }
+wreq     = { path = "vendor/wreq" }
+http2    = { path = "vendor/http2" }
 
 [profile.release]
 opt-level = 3
-lto = "thin"
+lto = true
 codegen-units = 1
 strip = true
 

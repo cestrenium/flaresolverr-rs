@@ -36,11 +36,14 @@ browser's TLS/HTTP fingerprint and challenge-response VM.
 ### Prerequisites
 
 - **Rust 1.98.0** (pinned via `rust-toolchain.toml`; rustup auto-installs it)
-- **cmake** — builds BoringSSL (vendored in cfsolve)
+- **cmake** — builds BoringSSL (vendored in `vendor/btls-sys`)
 - **C/C++ compiler** (`gcc`/`g++`)
 - **libclang** — `bindgen` runtime for BoringSSL FFI bindings
 - **git** — BoringSSL source patching
-- **cfsolve** cloned as a sibling directory (`../cfsolve`)
+- **cfsolve** cloned as a sibling directory (`../cfsolve`) — provides the
+  solver crate source and fingerprint profiles. The *patched* dependencies
+  (wreq, btls-sys, http2) are already bundled in this repo's `vendor/`
+  directory, so no separate vendor checkout is needed.
 
 No system OpenSSL or Chromium is required.
 
