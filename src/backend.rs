@@ -18,6 +18,17 @@ pub struct SolveOptions {
     pub proxy: Option<String>,
 }
 
+/// The result of a plain HTTP fetch (cookie-replay fast path).
+#[derive(Debug, Clone)]
+pub struct FetchResult {
+    /// Final URL after redirects.
+    pub url: String,
+    /// HTTP status code.
+    pub status: i32,
+    /// HTML body.
+    pub html: String,
+}
+
 /// The result of solving/clearing a URL.
 #[derive(Debug, Clone)]
 pub struct SolveResult {
@@ -45,6 +56,19 @@ pub trait Solver: Send + Sync {
         url: &str,
         options: &SolveOptions,
     ) -> Result<SolveResult, BackendError>;
+
+    /// Fetch `url` using the provided cookies + user-agent (cookie-replay fast
+    /// path). Returns the page if it loads successfully. The caller inspects the
+    /// result (status code + HTML) to decide whether it's a normal page or a
+    /// Cloudflare challenge, and falls back to `solve_url` when a challenge is
+    /// detected.
+    async fn fetch_with_cookies(
+        &self,
+        url: &str,
+        cookies: &[Cookie],
+        user_agent: &str,
+        options: &SolveOptions,
+    ) -> Result<FetchResult, BackendError>;
 
     /// The User-Agent advertised by the profile (for the `userAgent` field).
     fn user_agent(&self) -> Option<&str> {
@@ -154,6 +178,71 @@ impl Solver for CfsolveSolver {
 
     fn user_agent(&self) -> Option<&str> {
         Some(&self.user_agent)
+    }
+
+    async fn fetch_with_cookies(
+        &self,
+        url: &str,
+        cookies: &[Cookie],
+        user_agent: &str,
+        options: &SolveOptions,
+    ) -> Result<FetchResult, BackendError> {
+        use wreq::header::{HeaderMap, HeaderValue, COOKIE, USER_AGENT};
+
+        let mut builder = wreq::Client::builder()
+            .redirect(wreq::redirect::Policy::limited(10))
+            .timeout(std::time::Duration::from_secs(30));
+
+        if let Some(proxy_url) = &options.proxy {
+            let proxy = wreq::Proxy::all(proxy_url)
+                .map_err(|e| BackendError::Other(format!("invalid proxy: {e}")))?;
+            builder = builder.proxy(proxy);
+        }
+
+        // Build a Cookie header from the stored cookies.
+        let cookie_header = cookies
+            .iter()
+            .map(|c| format!("{}={}", c.name, c.value))
+            .collect::<Vec<_>>()
+            .join("; ");
+
+        let mut headers = HeaderMap::new();
+        if !cookie_header.is_empty() {
+            headers.insert(
+                COOKIE,
+                HeaderValue::from_str(&cookie_header)
+                    .map_err(|e| BackendError::Other(format!("invalid cookie header: {e}")))?,
+            );
+        }
+        headers.insert(
+            USER_AGENT,
+            HeaderValue::from_str(user_agent)
+                .map_err(|e| BackendError::Other(format!("invalid UA: {e}")))?,
+        );
+
+        let client = builder
+            .default_headers(headers)
+            .build()
+            .map_err(|e| BackendError::Other(format!("failed to build HTTP client: {e}")))?;
+
+        let resp = client
+            .get(url)
+            .send()
+            .await
+            .map_err(|e| BackendError::Network(format!("fetch failed: {e}")))?;
+
+        let status = resp.status().as_u16() as i32;
+        let final_url = resp.uri().to_string();
+        let html = resp
+            .text()
+            .await
+            .map_err(|e| BackendError::Network(format!("failed to read body: {e}")))?;
+
+        Ok(FetchResult {
+            url: final_url,
+            status,
+            html,
+        })
     }
 }
 

@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use flaresolverr_rs::api::{Cookie, DEFAULT_SESSION_TTL_MINUTES};
-use flaresolverr_rs::backend::{SolveOptions, SolveResult, Solver};
+use flaresolverr_rs::backend::{FetchResult, SolveOptions, SolveResult, Solver};
 use flaresolverr_rs::config::Config;
 use flaresolverr_rs::error::{ms_now, BackendError};
 use flaresolverr_rs::server;
@@ -42,6 +42,18 @@ impl Solver for OkSolver {
             turnstile_token: None,
         })
     }
+
+    async fn fetch_with_cookies(
+        &self,
+        _url: &str,
+        _cookies: &[Cookie],
+        _ua: &str,
+        _o: &SolveOptions,
+    ) -> Result<FetchResult, BackendError> {
+        // Always return a challenge page so tests fall back to solve_url.
+        Err(BackendError::NotChallenged)
+    }
+
     fn user_agent(&self) -> Option<&str> {
         Some("mock-ua")
     }
@@ -52,6 +64,16 @@ struct FailSolver;
 #[async_trait]
 impl Solver for FailSolver {
     async fn solve_url(&self, _url: &str, _o: &SolveOptions) -> Result<SolveResult, BackendError> {
+        Err(BackendError::Network("mock failure".to_string()))
+    }
+
+    async fn fetch_with_cookies(
+        &self,
+        _url: &str,
+        _cookies: &[Cookie],
+        _ua: &str,
+        _o: &SolveOptions,
+    ) -> Result<FetchResult, BackendError> {
         Err(BackendError::Network("mock failure".to_string()))
     }
 }
@@ -109,7 +131,7 @@ async fn get_root_returns_service_info() {
     let (status, json) = get(ok_state(), "/").await;
     assert_eq!(status, axum::http::StatusCode::OK);
     assert_eq!(json["msg"], "FlareSolverr is ready!");
-    assert_eq!(json["version"], "v0.1.0");
+    assert_eq!(json["version"], flaresolverr_rs::VERSION);
     assert_eq!(json["userAgent"], "mock-ua");
 }
 
@@ -118,7 +140,7 @@ async fn get_health_reports_ok() {
     let (status, json) = get(ok_state(), "/health").await;
     assert_eq!(status, axum::http::StatusCode::OK);
     assert_eq!(json["status"], "ok");
-    assert_eq!(json["version"], "v0.1.0");
+    assert_eq!(json["version"], flaresolverr_rs::VERSION);
     assert!(json["startTimestamp"].is_number());
     assert!(json["endTimestamp"].is_number());
 }

@@ -1,6 +1,6 @@
 [package]
 name = "flaresolverr-rs"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2021"
 description = "FlareSolverr-compatible API server backed by cfsolve (no real browser)"
 license = "MIT"
@@ -27,6 +27,11 @@ live-test = []
 # `default-features = false` is mandatory: the default `internals` feature
 # pulls in the capture-proxy/analysis toolchain we do not need.
 cfsolve = { path = "../cfsolve", default-features = false }
+
+# wreq HTTP client — used for the cookie-replay fast path (plain HTTP fetch
+# with stored cf_clearance cookies). The [patch.crates-io] below ensures the
+# vendored Chrome-154 TLS fingerprint fork is used.
+wreq = { path = "vendor/wreq", default-features = false }
 
 # Async runtime
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "signal", "time", "net", "io-util"] }

@@ -4,7 +4,7 @@
 use std::time::Duration;
 
 use crate::api::{ok_response, Request, Response, Solution};
-use crate::backend::{SolveOptions, SolveResult};
+use crate::backend::{FetchResult, SolveOptions, SolveResult};
 use crate::error::ApiError;
 use crate::AppState;
 
@@ -20,6 +20,23 @@ pub async fn handle_command(req: &Request, state: &AppState) -> Result<Response,
     }
 }
 
+/// Detect whether an HTTP response is a Cloudflare challenge page.
+///
+/// Challenge pages typically return status 403 or 503 and contain markers like
+/// `Just a moment`, `cf-challenge`, `challenge-platform`, or
+/// `__cf_chl_f_tk` in the HTML.
+fn is_challenge_page(status: i32, html: &str) -> bool {
+    if !matches!(status, 403 | 429 | 503) {
+        return false;
+    }
+    html.contains("Just a moment")
+        || html.contains("cf-challenge")
+        || html.contains("challenge-platform")
+        || html.contains("__cf_chl_f_tk")
+        || html.contains("cf_chl_opt")
+        || html.contains("/cdn-cgi/challenge-platform/")
+}
+
 /// `request.get` / `request.post`.
 async fn handle_request(
     req: &Request,
@@ -28,16 +45,71 @@ async fn handle_request(
 ) -> Result<Response, ApiError> {
     // Resolve the proxy: session proxy (if session) takes precedence, else the
     // server default.
-    let proxy = if let Some(sid) = &req.session {
+    let (proxy, existing_cookies) = if let Some(sid) = &req.session {
         match state.sessions.get(sid) {
-            Ok(entry) => entry.proxy.clone(),
+            Ok(entry) => (entry.proxy.clone(), entry.cookies.clone()),
             Err(_) => return Err(ApiError::SessionNotFound),
         }
     } else {
-        state.config.proxy.clone()
+        (state.config.proxy.clone(), Vec::new())
     };
 
     let options = SolveOptions { proxy };
+    let ua = state
+        .solver
+        .user_agent()
+        .unwrap_or("cfsolve (native solver)")
+        .to_string();
+
+    // Cookie-replay fast path: if the session has a cf_clearance cookie, try
+    // fetching the page directly first. If it's not a challenge, return it
+    // immediately (fast). If it IS a challenge, fall back to solve_url.
+    let has_clearance = existing_cookies
+        .iter()
+        .any(|c| c.name == "cf_clearance" && !c.value.is_empty());
+
+    if has_clearance {
+        tracing::debug!(
+            "session has cf_clearance; trying cookie-replay fast path for {}",
+            req.url
+        );
+        let fetch_result = state
+            .solver
+            .fetch_with_cookies(&req.url, &existing_cookies, &ua, &options)
+            .await;
+
+        match fetch_result {
+            Ok(FetchResult { url, status, html }) => {
+                if !is_challenge_page(status, &html) {
+                    tracing::debug!(
+                        "cookie-replay succeeded (status {}); returning without re-solving",
+                        status
+                    );
+                    let solution = Solution {
+                        url,
+                        status,
+                        response: html,
+                        cookies: existing_cookies.clone(),
+                        user_agent: ua,
+                        turnstile_token: None,
+                    };
+                    return Ok(ok_response(
+                        "Challenge solved successfully",
+                        start_ms,
+                        Some(solution),
+                        None,
+                    ));
+                }
+                tracing::debug!(
+                    "cookie-replay returned a challenge page (status {}); falling back to solve",
+                    status
+                );
+            }
+            Err(e) => {
+                tracing::debug!("cookie-replay fetch failed ({}); falling back to solve", e);
+            }
+        }
+    }
 
     let timeout_ms = req.effective_timeout_ms();
     let solve = state.solver.solve_url(&req.url, &options);
@@ -150,7 +222,7 @@ mod tests {
     use std::sync::Arc;
 
     use crate::api::Cookie;
-    use crate::backend::{SolveOptions, Solver};
+    use crate::backend::{FetchResult, SolveOptions, Solver};
     use crate::config::Config;
     use crate::error::BackendError;
     use crate::session::SessionRegistry;
@@ -170,6 +242,18 @@ mod tests {
             _options: &SolveOptions,
         ) -> Result<SolveResult, BackendError> {
             self.result.clone()
+        }
+
+        async fn fetch_with_cookies(
+            &self,
+            _url: &str,
+            _cookies: &[Cookie],
+            _user_agent: &str,
+            _options: &SolveOptions,
+        ) -> Result<FetchResult, BackendError> {
+            // Mock: always signal that a challenge is present so tests fall
+            // back to solve_url (the mock doesn't test the fast path).
+            Err(BackendError::NotChallenged)
         }
     }
 
