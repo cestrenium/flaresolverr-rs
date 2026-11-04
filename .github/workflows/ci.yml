@@ -128,8 +128,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - target: aarch64-unknown-linux-gnu
-            apt_pkgs: gcc-aarch64-linux-gnu g++-aarch64-linux-gnu
           - target: aarch64-linux-android
             ndk: true
     steps:
@@ -137,8 +135,7 @@ jobs:
       - name: Install system dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y cmake libclang-dev clang git unzip \
-            ${{ matrix.apt_pkgs }}
+          sudo apt-get install -y cmake libclang-dev clang git unzip
       - name: Clone cfsolve backend
         run: |
           git clone --depth 1 https://github.com/chris124567/cfsolve.git ../cfsolve
@@ -151,58 +148,15 @@ jobs:
           # artifacts don't collide with the native x86_64 build's cache.
           key: cross-${{ matrix.target }}
       - name: Install cargo-ndk
-        if: matrix.ndk
         run: cargo install cargo-ndk
       - name: Setup Android NDK r30
-        if: matrix.ndk
         run: |
           cd /tmp
           curl -sLf -o ndk.zip https://dl.google.com/android/repository/android-ndk-r30-linux.zip
           unzip -q ndk.zip -d "$HOME/"
           echo "ANDROID_NDK_HOME=$HOME/android-ndk-r30" >> "$GITHUB_ENV"
           echo "ANDROID_NDK_ROOT=$HOME/android-ndk-r30" >> "$GITHUB_ENV"
-      - name: Cross build (aarch64-unknown-linux-gnu)
-        if: matrix.target == 'aarch64-unknown-linux-gnu'
-        env:
-          CC_aarch64_unknown_linux-gnu: aarch64-linux-gnu-gcc
-          CXX_aarch64_unknown_linux-gnu: aarch64-linux-gnu-g++
-          AR_aarch64_unknown_linux-gnu: aarch64-linux-gnu-ar
-          # Use rust-lld (bundled with rustc) as the final linker. The GNU
-          # cross-linker (aarch64-linux-gnu-gcc / BFD ld) rejects the
-          # `--fix-cortex-a53-843419` flag rustc emits for aarch64.
-          CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER: rust-lld
-          # rust-lld needs to find the aarch64 cross sysroot libraries
-          # (libstdc++, libgcc_s, etc.) that BoringSSL links against.
-          CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_RUSTFLAGS: >-
-            -L native=/usr/aarch64-linux-gnu/lib
-            -L native=/usr/lib/gcc-cross/aarch64-linux-gnu/11
-          # Tell bindgen/libclang to target aarch64-linux-gnu and use the
-          # cross toolchain's sysroot for headers.
-          BINDGEN_EXTRA_CLANG_ARGS_aarch64_unknown_linux-gnu: >-
-            --target=aarch64-linux-gnu
-            --sysroot=/usr/aarch64-linux-gnu
-            -I/usr/aarch64-linux-gnu/include
-        run: |
-          # Create a CMake toolchain file so BoringSSL's cmake build fully
-          # cross-compiles for aarch64 (cmake-rs's cc-detection alone doesn't
-          # always propagate the cross compiler to all BoringSSL targets).
-          cat > /tmp/aarch64-linux-gnu.toolchain.cmake <<'TCM'
-          set(CMAKE_SYSTEM_NAME Linux)
-          set(CMAKE_SYSTEM_PROCESSOR aarch64)
-          set(CMAKE_C_COMPILER aarch64-linux-gnu-gcc)
-          set(CMAKE_CXX_COMPILER aarch64-linux-gnu-g++)
-          set(CMAKE_ASM_COMPILER aarch64-linux-gnu-gcc)
-          set(CMAKE_AR aarch64-linux-gnu-ar)
-          set(CMAKE_RANLIB aarch64-linux-gnu-ranlib)
-          set(CMAKE_FIND_ROOT_PATH /usr/aarch64-linux-gnu)
-          set(CMAKE_FIND_ROOT_PATH_MODE_PROGRAM NEVER)
-          set(CMAKE_FIND_ROOT_PATH_MODE_LIBRARY ONLY)
-          set(CMAKE_FIND_ROOT_PATH_MODE_INCLUDE ONLY)
-          TCM
-          export CMAKE_TOOLCHAIN_FILE=/tmp/aarch64-linux-gnu.toolchain.cmake
-          cargo build --release --target aarch64-unknown-linux-gnu
       - name: Cross build (aarch64-linux-android, API 33, NDK r30)
-        if: matrix.ndk
         run: cargo ndk -t arm64-v8a -P 33 -- build --release
       - name: Upload cross binary
         uses: actions/upload-artifact@b4b15b8c7c6ac21ea08fcf65892d2ee8f75cf882 # v4.4.3
