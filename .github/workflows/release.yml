@@ -191,9 +191,6 @@ jobs:
           cd dist
           tar czf "flaresolverr-rs-${V}-${{ matrix.artifact_name }}.tar.gz" \
             "flaresolverr-rs-${V}-${{ matrix.artifact_name }}"
-          sha256sum "flaresolverr-rs-${V}-${{ matrix.artifact_name }}" \
-            "flaresolverr-rs-${V}-${{ matrix.artifact_name }}.tar.gz" \
-            > "checksums-${{ matrix.artifact_name }}.txt"
           ls -la
 
       - name: Upload build artifacts
@@ -221,15 +218,19 @@ jobs:
           path: dist
           merge-multiple: true
 
-      - name: Merge checksums and list artifacts
+      - name: Generate checksums and list artifacts
         run: |
           V="${{ needs.resolve-version.outputs.version }}"
           cd dist
-          # Combine per-target checksum files into one
-          cat checksums-*.txt > "checksums-${V}.txt"
-          rm -f checksums-*.txt
           echo "=== final release artifacts ==="
           ls -la
+          # Generate a single combined checksums file for all release artifacts
+          sha256sum \
+            "flaresolverr-rs-${V}-linux-x86_64" \
+            "flaresolverr-rs-${V}-linux-x86_64.tar.gz" \
+            "flaresolverr-rs-${V}-android-arm64" \
+            "flaresolverr-rs-${V}-android-arm64.tar.gz" \
+            > "checksums-${V}.txt"
           echo "=== combined checksums ==="
           cat "checksums-${V}.txt"
 
