@@ -21,7 +21,7 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: always
-  LIBCLANG_PATH: /usr/lib/llvm-14/lib
+  # LIBCLANG_PATH is set dynamically per-job (varies by ubuntu version).
 
 jobs:
   # Gate: all required CI checks must pass before releasing.
@@ -149,7 +149,13 @@ jobs:
       - name: Install system dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y cmake libclang-dev clang git unzip
+          sudo apt-get install -y cmake libclang-dev clang git unzip llvm-dev
+
+      - name: Set LIBCLANG_PATH
+        run: |
+          LIBCLANG_PATH=$(llvm-config --libdir 2>/dev/null || echo "/usr/lib/llvm-14/lib")
+          echo "LIBCLANG_PATH=$LIBCLANG_PATH" >> "$GITHUB_ENV"
+          echo "Using LIBCLANG_PATH=$LIBCLANG_PATH"
 
       - name: Clone cfsolve backend
         run: git clone --depth 1 https://github.com/chris124567/cfsolve.git ../cfsolve

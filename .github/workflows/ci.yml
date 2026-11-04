@@ -13,8 +13,10 @@ permissions:
 env:
   CARGO_TERM_COLOR: always
   RUST_BACKTRACE: 1
-  # cfsolve's vendored btls-sys needs cmake + libclang (bindgen runtime)
-  LIBCLANG_PATH: /usr/lib/llvm-14/lib
+  # cfsolve's vendored btls-sys needs cmake + libclang (bindgen runtime).
+  # On ubuntu-22.04 this is /usr/lib/llvm-14/lib; on ubuntu-24.04 it's
+  # /usr/lib/llvm-18/lib. We set it dynamically in a step below.
+  LIBCLANG_PATH: ""
 
 jobs:
   fmt:
@@ -35,7 +37,9 @@ jobs:
       - name: Install system dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y cmake libclang-dev clang git
+          sudo apt-get install -y cmake libclang-dev clang git llvm-dev
+      - name: Set LIBCLANG_PATH
+        run: echo "LIBCLANG_PATH=$(llvm-config --libdir)" >> "$GITHUB_ENV"
       - name: Clone cfsolve backend
         run: |
           git clone --depth 1 https://github.com/chris124567/cfsolve.git ../cfsolve
@@ -55,7 +59,9 @@ jobs:
       - name: Install system dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y cmake libclang-dev clang git
+          sudo apt-get install -y cmake libclang-dev clang git llvm-dev
+      - name: Set LIBCLANG_PATH
+        run: echo "LIBCLANG_PATH=$(llvm-config --libdir)" >> "$GITHUB_ENV"
       - name: Clone cfsolve backend
         run: |
           git clone --depth 1 https://github.com/chris124567/cfsolve.git ../cfsolve
@@ -75,7 +81,9 @@ jobs:
       - name: Install system dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y cmake libclang-dev clang git
+          sudo apt-get install -y cmake libclang-dev clang git llvm-dev
+      - name: Set LIBCLANG_PATH
+        run: echo "LIBCLANG_PATH=$(llvm-config --libdir)" >> "$GITHUB_ENV"
       - name: Clone cfsolve backend
         run: |
           git clone --depth 1 https://github.com/chris124567/cfsolve.git ../cfsolve
@@ -107,7 +115,9 @@ jobs:
       - name: Install system dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y cmake libclang-dev clang git
+          sudo apt-get install -y cmake libclang-dev clang git llvm-dev
+      - name: Set LIBCLANG_PATH
+        run: echo "LIBCLANG_PATH=$(llvm-config --libdir)" >> "$GITHUB_ENV"
       - name: Clone cfsolve backend
         run: |
           git clone --depth 1 https://github.com/chris124567/cfsolve.git ../cfsolve
@@ -135,7 +145,13 @@ jobs:
       - name: Install system dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y cmake libclang-dev clang git unzip
+          sudo apt-get install -y cmake libclang-dev clang git unzip llvm-dev
+      - name: Set LIBCLANG_PATH
+        run: |
+          # Find the libclang path dynamically (varies by ubuntu version).
+          LIBCLANG_PATH=$(llvm-config --libdir 2>/dev/null || echo "/usr/lib/llvm-14/lib")
+          echo "LIBCLANG_PATH=$LIBCLANG_PATH" >> "$GITHUB_ENV"
+          echo "Using LIBCLANG_PATH=$LIBCLANG_PATH"
       - name: Clone cfsolve backend
         run: |
           git clone --depth 1 https://github.com/chris124567/cfsolve.git ../cfsolve
