@@ -4,6 +4,30 @@ All notable development milestones for `flaresolverr-rs`. Dates are UTC.
 
 ## [Unreleased]
 
+### 2026-11-04 — Drop linux-arm64; release matrix builds; gh v2.103.3
+
+- **2026-11-04**: Dropped `aarch64-unknown-linux-gnu` (Linux ARM64) support.
+  The cross-compiled binary was only 2.1 MiB and could not run — the
+  cross-linker/BoringSSL arch mismatch could not be fully resolved. The
+  CMake toolchain file fix worked for compilation but produced a broken
+  binary at link time. (commit `4afaf3e`)
+- **2026-11-04**: Restructured the release workflow to build all targets
+  **in parallel** via a matrix (was sequential in a single job):
+  - `resolve-version`: determines `v0.x.x`, checks tag collision
+  - `build` (matrix): builds `linux-x86_64` + `android-arm64` simultaneously
+  - `publish`: downloads all per-target artifacts, generates a combined
+    checksums file, creates the draft release
+  Total release time dropped from ~33 min (sequential) to ~11 min (parallel).
+- **2026-11-04**: CI `build-cross` matrix simplified to Android aarch64 only.
+- **2026-11-04**: Pinned `actions/download-artifact` to v8.0.2
+  (SHA `9000827ccba6bdab643e8b6fd33ac0654aef8333`).
+- **2026-11-04**: Using gh CLI v2.103.3 (latest) for release operations.
+- **2026-11-04**: Both CI and Release workflows **green**:
+  - CI (run `41747810815`): all jobs pass, ~10 min
+  - Release (run `41747810874`): matrix builds parallel, draft release
+    `v0.1.0` created with 5 assets (linux-x86_64 + android-arm64 binaries,
+    tarballs, checksums).
+
 ### 2026-11-04 — Cross-compilation: linux-arm64 + android-aarch64
 
 - **2026-11-04**: Added two cross-compilation targets (commit `50d92df`):
