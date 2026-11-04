@@ -147,10 +147,10 @@ jobs:
           # Include the target triple in the cache key so cross-compilation
           # artifacts don't collide with the native x86_64 build's cache.
           key: cross-${{ matrix.target }}
-      - name: Install cargo-ndk
+      - name: Install cargo-binstall
         uses: cargo-bins/cargo-binstall@851112458b5f28a29e5bc14a690c3f283d9dcc6f # v1.26.2
-        with:
-          args: cargo-ndk
+      - name: Install cargo-ndk
+        run: cargo binstall -y cargo-ndk
       - name: Setup Android NDK r30
         run: |
           cd /tmp
