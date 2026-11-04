@@ -167,19 +167,30 @@ jobs:
         if: matrix.cross
         run: rustup target add ${{ matrix.target }}
 
-      - name: Install cargo-binstall
-        if: matrix.cross
-        uses: cargo-bins/cargo-binstall@851112458b5f28a29e5bc14a690c3f283d9dcc6f # v1.26.2
       - name: Install cargo-ndk
         if: matrix.cross
-        run: cargo binstall -y cargo-ndk
+        uses: taiki-e/install-action@b80e2bb2635f28eb98b9fce1e2f0887e1535c6b2 # v2
+        with:
+          tool: cargo-ndk
+
+      - name: Cache Android NDK r30
+        if: matrix.cross
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ~/android-ndk-r30
+          key: android-ndk-r30-linux
 
       - name: Setup Android NDK r30
         if: matrix.cross
         run: |
-          cd /tmp
-          curl -sLf -o ndk.zip https://dl.google.com/android/repository/android-ndk-r30-linux.zip
-          unzip -q ndk.zip -d "$HOME/"
+          if [ -d "$HOME/android-ndk-r30" ]; then
+            echo "NDK r30 found in cache"
+          else
+            echo "Downloading NDK r30..."
+            cd /tmp
+            curl -sLf -o ndk.zip https://dl.google.com/android/repository/android-ndk-r30-linux.zip
+            unzip -q ndk.zip -d "$HOME/"
+          fi
           echo "ANDROID_NDK_HOME=$HOME/android-ndk-r30" >> "$GITHUB_ENV"
           echo "ANDROID_NDK_ROOT=$HOME/android-ndk-r30" >> "$GITHUB_ENV"
 
