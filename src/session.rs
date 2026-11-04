@@ -1,10 +1,16 @@
 //! Session registry. cfsolve has no persistent browser context between solves,
 //! so a "session" here is a cookie store + metadata — see `BACKEND.md`.
+//!
+//! Sessions are persisted to disk (JSON) in the configured data directory
+//! (`XDG_CACHE_HOME/flaresolverr-rs` or `~/.cache/flaresolverr-rs`) so they
+//! survive server restarts. Expiry is tracked as a Unix timestamp.
 
+use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use dashmap::DashMap;
+use serde::{Deserialize, Serialize};
 
 use crate::api::{Cookie, MAX_SESSIONS};
 use crate::error::ApiError;
@@ -28,20 +34,146 @@ impl SessionEntry {
     fn is_expired(&self, now: Instant) -> bool {
         now >= self.expires_at
     }
+
+    /// Convert to a serializable form using Unix timestamps.
+    fn to_persistent(&self, now: Instant, expires_unix: f64) -> PersistentSession {
+        let age = now.elapsed().as_secs_f64();
+        PersistentSession {
+            id: self.id.clone(),
+            proxy: self.proxy.clone(),
+            cookies: self.cookies.clone(),
+            expires_unix,
+            last_used_unix: expires_unix - age,
+        }
+    }
+}
+
+/// Serializable session representation (uses Unix timestamps instead of
+/// `Instant`, which is not portable across process restarts).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct PersistentSession {
+    id: String,
+    proxy: Option<String>,
+    cookies: Vec<Cookie>,
+    expires_unix: f64,
+    last_used_unix: f64,
+}
+
+/// The on-disk file.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct PersistentRegistry {
+    sessions: Vec<PersistentSession>,
 }
 
 /// A concurrency-safe session registry.
 pub struct SessionRegistry {
     sessions: DashMap<String, Arc<SessionEntry>>,
     default_ttl: Duration,
+    /// Optional directory for persistence (set when disk persistence is
+    /// enabled). The file is `sessions.json` inside this directory.
+    data_dir: Option<PathBuf>,
 }
 
 impl SessionRegistry {
-    /// Create a registry with the given default TTL.
+    /// Create an in-memory registry (no persistence).
     pub fn new(default_ttl: Duration) -> Self {
         Self {
             sessions: DashMap::new(),
             default_ttl,
+            data_dir: None,
+        }
+    }
+
+    /// Create a registry with disk persistence. Sessions are loaded from
+    /// `data_dir/sessions.json` on creation and saved after every mutation.
+    pub fn with_persistence(default_ttl: Duration, data_dir: PathBuf) -> Self {
+        let mut reg = Self {
+            sessions: DashMap::new(),
+            default_ttl,
+            data_dir: Some(data_dir.clone()),
+        };
+        reg.load_from_disk();
+        reg
+    }
+
+    /// Load sessions from `data_dir/sessions.json` (if it exists).
+    fn load_from_disk(&mut self) {
+        let data_dir = match &self.data_dir {
+            Some(d) => d,
+            None => return,
+        };
+        let path = data_dir.join("sessions.json");
+        let data = match std::fs::read_to_string(&path) {
+            Ok(d) => d,
+            Err(_) => return, // file doesn't exist yet — fine
+        };
+        let parsed: PersistentRegistry = match serde_json::from_str(&data) {
+            Ok(r) => r,
+            Err(e) => {
+                tracing::warn!("failed to parse {}: {e}", path.display());
+                return;
+            }
+        };
+        let now = Instant::now();
+        let now_unix = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_secs_f64())
+            .unwrap_or(0.0);
+        for ps in parsed.sessions {
+            // Skip expired sessions.
+            if ps.expires_unix <= now_unix {
+                continue;
+            }
+            let remaining_secs = ps.expires_unix - now_unix;
+            let expires_at = now + Duration::from_secs_f64(remaining_secs);
+            let last_used = now; // approximate
+            let entry = Arc::new(SessionEntry {
+                id: ps.id.clone(),
+                proxy: ps.proxy,
+                cookies: ps.cookies,
+                expires_at,
+                last_used,
+            });
+            self.sessions.insert(ps.id, entry);
+        }
+        tracing::info!("loaded {} persistent session(s)", self.sessions.len());
+    }
+
+    /// Save all non-expired sessions to `data_dir/sessions.json`.
+    fn save_to_disk(&self) {
+        let data_dir = match &self.data_dir {
+            Some(d) => d,
+            None => return,
+        };
+        // Ensure the directory exists.
+        if let Err(e) = std::fs::create_dir_all(data_dir) {
+            tracing::warn!("failed to create {}: {e}", data_dir.display());
+            return;
+        }
+        let now = Instant::now();
+        let now_unix = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_secs_f64())
+            .unwrap_or(0.0);
+        let sessions: Vec<PersistentSession> = self
+            .sessions
+            .iter()
+            .filter(|e| !e.is_expired(now))
+            .map(|e| {
+                let remaining = e.expires_at.duration_since(now).as_secs_f64();
+                let expires_unix = now_unix + remaining;
+                e.to_persistent(now, expires_unix)
+            })
+            .collect();
+        let reg = PersistentRegistry { sessions };
+        let path = data_dir.join("sessions.json");
+        match serde_json::to_string_pretty(&reg) {
+            Ok(json) => {
+                if let Err(e) = std::fs::write(&path, json) {
+                    tracing::warn!("failed to write {}: {e}", path.display());
+                }
+            }
+            Err(e) => tracing::warn!("failed to serialize sessions: {e}"),
         }
     }
 
@@ -76,6 +208,7 @@ impl SessionRegistry {
             last_used: now,
         });
         self.sessions.insert(id.clone(), entry);
+        self.save_to_disk();
         Ok(id)
     }
 
@@ -89,6 +222,7 @@ impl SessionRegistry {
     pub fn destroy(&self, id: &str) -> Result<(), ApiError> {
         self.evict_expired();
         if self.sessions.remove(id).is_some() {
+            self.save_to_disk();
             Ok(())
         } else {
             Err(ApiError::SessionNotFound)
@@ -135,6 +269,7 @@ impl SessionRegistry {
             });
             drop(existing);
             self.sessions.insert(id.to_string(), updated);
+            self.save_to_disk();
         }
     }
 

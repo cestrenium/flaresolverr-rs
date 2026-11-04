@@ -26,6 +26,7 @@ async fn main() -> anyhow::Result<()> {
 
     tracing::info!(version = VERSION, "flaresolverr-rs starting");
     tracing::info!(profile = %config.profile, "loading cfsolve fingerprint profile");
+    tracing::info!(data_dir = %config.data_dir.display(), "session persistence directory");
 
     // Load the cfsolve backend once (blocking file IO + BoringSSL init).
     let solver = CfsolveSolver::new(&config.profile)
@@ -37,8 +38,9 @@ async fn main() -> anyhow::Result<()> {
 
     let state = AppState {
         solver,
-        sessions: Arc::new(flaresolverr_rs::session::SessionRegistry::new(
+        sessions: Arc::new(flaresolverr_rs::session::SessionRegistry::with_persistence(
             Duration::from_secs((DEFAULT_SESSION_TTL_MINUTES as u64) * 60),
+            config.data_dir.clone(),
         )),
         config: Arc::new(config.clone()),
         started_at_ms: ms_now(),

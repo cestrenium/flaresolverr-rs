@@ -94,7 +94,7 @@ pub struct Solution {
 }
 
 /// A cookie in the response `solution.cookies` array.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Cookie {
     pub name: String,
     pub value: String,

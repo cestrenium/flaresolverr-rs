@@ -100,18 +100,26 @@ jobs:
           fi
           echo "version=$V" >> "$GITHUB_OUTPUT"
           echo "Release version: $V"
-      - name: Check tag does not already exist
+      - name: Check tag / release state
         run: |
           V="${{ steps.version.outputs.version }}"
-          if gh release view "$V" >/dev/null 2>&1; then
-            echo "::error::Release $V already exists"
+          # If a published (non-draft) release exists, error out — we don't
+          # overwrite published releases.
+          if gh release view "$V" --repo cestrenium/flaresolverr-rs --json isDraft --jq '.isDraft' 2>/dev/null | grep -q false; then
+            echo "::error::Published release $V already exists"
             exit 1
           fi
           if git rev-parse "refs/tags/$V" >/dev/null 2>&1; then
             echo "::error::Tag $V already exists"
             exit 1
           fi
-          echo "Tag $V is available."
+          # If a *draft* release for this version exists (e.g. from a prior
+          # failed run), delete it so we can create a fresh one.
+          if gh release view "$V" --repo cestrenium/flaresolverr-rs >/dev/null 2>&1; then
+            echo "Deleting stale draft release $V from a prior run"
+            gh release delete "$V" --repo cestrenium/flaresolverr-rs --yes
+          fi
+          echo "Version $V is available."
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
@@ -155,7 +163,9 @@ jobs:
 
       - name: Install cargo-ndk
         if: matrix.cross
-        run: cargo install cargo-ndk
+        uses: cargo-bins/cargo-binstall@851112458b5f28a29e5bc14a690c3f283d9dcc6f # v1.26.2
+        with:
+          args: cargo-ndk
 
       - name: Setup Android NDK r30
         if: matrix.cross
@@ -251,5 +261,28 @@ jobs:
             flaresolverr-rs-${V}-android-arm64.tar.gz \
             checksums-${V}.txt
           echo "Draft release $V created."
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Retain at least 5 draft releases
+        run: |
+          # List all draft releases (oldest first), keep the 5 newest.
+          # Non-draft (published) releases are never touched.
+          echo "Current drafts (newest first):"
+          gh release list --repo cestrenium/flaresolverr-rs --draft 2>/dev/null | head -20 || true
+          DRAFTS=$(gh release list --repo cestrenium/flaresolverr-rs --json tagName,isDraft \
+            --jq '[.[] | select(.isDraft)] | sort_by(.tagName) | reverse | .[].tagName')
+          COUNT=$(echo "$DRAFTS" | grep -c . || echo 0)
+          echo "Draft count: $COUNT"
+          if [ "$COUNT" -le 5 ]; then
+            echo "At or below the 5-draft retention limit; nothing to prune."
+            exit 0
+          fi
+          # Delete the oldest drafts beyond the 5 newest.
+          TO_DELETE=$(echo "$DRAFTS" | tail -n +6)
+          for tag in $TO_DELETE; do
+            echo "Pruning old draft release: $tag"
+            gh release delete "$tag" --repo cestrenium/flaresolverr-rs --yes || true
+          done
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
