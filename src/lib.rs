@@ -14,7 +14,7 @@ pub mod session;
 
 /// Package version, reported in every API response's `version` field.
 /// Follows `v0.x.x`.
-pub const VERSION: &str = "v0.1.2";
+pub const VERSION: &str = "v0.1.3";
 
 /// Shared application state, passed to every axum handler via `axum::State`.
 #[derive(Clone)]

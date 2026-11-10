@@ -121,6 +121,7 @@ impl Solver for CfsolveSolver {
 
         let cfsolve_opts = cfsolve::Options {
             proxy: options.proxy.clone(),
+            trusted_root: None,
             sink: None,
         };
 
