@@ -231,6 +231,7 @@ jobs:
           name: build-${{ matrix.artifact_name }}
           path: dist/
           if-no-files-found: error
+          retention-days: 1
 
   # Collect all per-target artifacts, merge checksums, and create the draft release.
   publish:

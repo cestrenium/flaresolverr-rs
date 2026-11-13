@@ -112,6 +112,8 @@ jobs:
           name: flaresolverr-rs-binary
           path: target/release/flaresolverr-rs
           if-no-files-found: error
+          retention-days: 1
+        continue-on-error: true
 
   live-test:
     name: Live Cloudflare integration test
@@ -212,3 +214,5 @@ jobs:
           name: flaresolverr-rs-${{ matrix.target }}
           path: target/${{ matrix.target }}/release/flaresolverr-rs
           if-no-files-found: error
+          retention-days: 1
+        continue-on-error: true
