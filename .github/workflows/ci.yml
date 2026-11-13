@@ -43,6 +43,10 @@ jobs:
       - name: Clone cfsolve backend
         run: |
           git clone --depth 1 https://github.com/chris124567/cfsolve.git ../cfsolve
+      - name: Patch cfsolve (deobfuscate export)
+        run: |
+          cd ../cfsolve
+          git apply $GITHUB_WORKSPACE/patches/cfsolve-deobfuscate-export.patch
       - name: Rust toolchain
         run: rustup show
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
@@ -65,6 +69,10 @@ jobs:
       - name: Clone cfsolve backend
         run: |
           git clone --depth 1 https://github.com/chris124567/cfsolve.git ../cfsolve
+      - name: Patch cfsolve (deobfuscate export)
+        run: |
+          cd ../cfsolve
+          git apply $GITHUB_WORKSPACE/patches/cfsolve-deobfuscate-export.patch
       - name: Rust toolchain
         run: rustup show
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
@@ -87,6 +95,10 @@ jobs:
       - name: Clone cfsolve backend
         run: |
           git clone --depth 1 https://github.com/chris124567/cfsolve.git ../cfsolve
+      - name: Patch cfsolve (deobfuscate export)
+        run: |
+          cd ../cfsolve
+          git apply $GITHUB_WORKSPACE/patches/cfsolve-deobfuscate-export.patch
       - name: Rust toolchain
         run: rustup show
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
@@ -121,6 +133,10 @@ jobs:
       - name: Clone cfsolve backend
         run: |
           git clone --depth 1 https://github.com/chris124567/cfsolve.git ../cfsolve
+      - name: Patch cfsolve (deobfuscate export)
+        run: |
+          cd ../cfsolve
+          git apply $GITHUB_WORKSPACE/patches/cfsolve-deobfuscate-export.patch
       - name: Rust toolchain
         run: rustup show
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
@@ -155,6 +171,10 @@ jobs:
       - name: Clone cfsolve backend
         run: |
           git clone --depth 1 https://github.com/chris124567/cfsolve.git ../cfsolve
+      - name: Patch cfsolve (deobfuscate export)
+        run: |
+          cd ../cfsolve
+          git apply $GITHUB_WORKSPACE/patches/cfsolve-deobfuscate-export.patch
       - name: Add Rust target
         run: rustup target add ${{ matrix.target }}
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3

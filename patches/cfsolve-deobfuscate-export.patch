@@ -1,0 +1,13 @@
+diff --git a/src/lib.rs b/src/lib.rs
+index 767b8fb..982227a 100644
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -70,8 +70,6 @@ pub mod stage2;
+ pub mod vm;
+ 
+ pub use browser::Browser;
+-#[cfg(feature = "internals")]
+-#[doc(hidden)]
+ pub use deobfuscate::{Deobfuscated, Unconverged, deobfuscate};
+ pub use embedding_page::page::Widget;
+ pub use error::Error;

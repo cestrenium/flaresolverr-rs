@@ -159,6 +159,10 @@ jobs:
 
       - name: Clone cfsolve backend
         run: git clone --depth 1 https://github.com/chris124567/cfsolve.git ../cfsolve
+      - name: Patch cfsolve (deobfuscate export)
+        run: |
+          cd ../cfsolve
+          git apply $GITHUB_WORKSPACE/patches/cfsolve-deobfuscate-export.patch
 
       - name: Rust toolchain
         run: rustup show
