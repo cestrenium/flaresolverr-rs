@@ -1,0 +1,224 @@
+name: Bump cfsolve
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Release version (e.g. v0.1.5). Must match v0.x.x.'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  bump:
+    name: Bump cfsolve to latest and release v${{ inputs.version }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Configure git
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+      - name: Validate version format
+        run: |
+          V="${{ inputs.version }}"
+          if ! echo "$V" | grep -qE '^v0\.[0-9]+\.[0-9]+$'; then
+            echo "::error::Version '$V' does not match v0.x.x"
+            exit 1
+          fi
+          echo "Version: $V"
+
+      - name: Check tag / release state
+        run: |
+          V="${{ inputs.version }}"
+          # If a published (non-draft) release exists, error out.
+          if gh release view "$V" --repo cestrenium/flaresolverr-rs --json isDraft --jq '.isDraft' 2>/dev/null | grep -q false; then
+            echo "::error::Published release $V already exists"
+            exit 1
+          fi
+          if git rev-parse "refs/tags/$V" >/dev/null 2>&1; then
+            echo "::error::Tag $V already exists"
+            exit 1
+          fi
+          # If a draft release for this version exists, delete it.
+          if gh release view "$V" --repo cestrenium/flaresolverr-rs >/dev/null 2>&1; then
+            echo "Deleting stale draft release $V"
+            gh release delete "$V" --repo cestrenium/flaresolverr-rs --yes
+          fi
+          echo "Version $V is available."
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Clone latest cfsolve
+        run: |
+          git clone https://github.com/chris124567/cfsolve.git /tmp/cfsolve-latest
+          cd /tmp/cfsolve-latest
+          LATEST_SHA=$(git rev-parse HEAD)
+          LATEST_MSG=$(git log -1 --format='%s')
+          echo "CFSOLVE_SHA=$LATEST_SHA" >> "$GITHUB_ENV"
+          echo "CFSOLVE_MSG=$LATEST_MSG" >> "$GITHUB_ENV"
+          echo "Latest cfsolve: $LATEST_SHA — $LATEST_MSG"
+
+      - name: Update vendored deps
+        run: |
+          # Remove old vendor and copy fresh from latest cfsolve
+          rm -rf vendor
+          cp -r /tmp/cfsolve-latest/vendor vendor
+          echo "Vendor updated."
+
+      - name: Re-apply Android bindgen patch
+        run: |
+          cd "$GITHUB_WORKSPACE"
+          # The Android bindgen patch targets the vendored btls-sys/build/main.rs.
+          # It adds versioned LLVM target triple support for NDK r26+.
+          # The fresh vendor from cfsolve doesn't have it, so we apply it here.
+          if git apply --check patches/cfsolve-android-aarch64-api33-ndk-r30.patch 2>/dev/null; then
+            git apply patches/cfsolve-android-aarch64-api33-ndk-r30.patch
+            echo "Android bindgen patch applied to vendor."
+          else
+            echo "::warning::Android bindgen patch no longer applies cleanly to the new vendor."
+            echo "::warning::The patch may need manual re-basing if cfsolve's build/main.rs changed."
+            echo "::warning::Continuing without the patch — Android cross-build may fail."
+          fi
+
+      - name: Re-apply deobfuscate export patch to vendor
+        run: |
+          # The deobfuscate export patch targets cfsolve's src/lib.rs, not vendor/.
+          # It's applied in CI after cloning cfsolve. No action needed here —
+          # the patch file in patches/ is used by CI/release workflows.
+          echo "Deobfuscate export patch is in patches/ and applied by CI/release workflows."
+
+      - name: Bump version in Cargo.toml
+        run: |
+          V="${{ inputs.version }}"
+          # Strip leading 'v' for Cargo.toml
+          CARGO_VER="${V#v}"
+          sed -i "s/^version = \".*\"/version = \"$CARGO_VER\"/" Cargo.toml
+          echo "Cargo.toml version bumped to $CARGO_VER"
+
+      - name: Bump version in src/lib.rs
+        run: |
+          V="${{ inputs.version }}"
+          sed -i "s/pub const VERSION: &str = \"v[0-9.]*\";/pub const VERSION: \&str = \"$V\";/" src/lib.rs
+          echo "lib.rs VERSION bumped to $V"
+
+      - name: Verify changes
+        run: |
+          echo "=== Cargo.toml version ==="
+          grep '^version' Cargo.toml | head -1
+          echo "=== lib.rs VERSION ==="
+          grep 'pub const VERSION' src/lib.rs
+          echo "=== vendor dirs ==="
+          ls vendor/
+          echo "=== cfsolve commit ==="
+          echo "$CFSOLVE_SHA — $CFSOLVE_MSG"
+
+      - name: Commit and push
+        run: |
+          V="${{ inputs.version }}"
+          git add -A
+          git commit -m "chore: bump cfsolve to latest (${{ env.CFSOLVE_SHA:0:7 }}), release $V
+
+          Updated vendored deps from cfsolve commit ${{ env.CFSOLVE_SHA }}.
+          Commit message: ${{ env.CFSOLVE_MSG }}
+
+          Bumped version to $V."
+
+          git push origin main
+          echo "Pushed to main."
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Wait for CI to pass
+        run: |
+          echo "Waiting for CI to start..."
+          sleep 15
+          for i in $(seq 1 90); do
+            gh run list --branch main --workflow ci.yml --limit 1 --json databaseId,status,conclusion \
+              --jq '.[0]' > /tmp/run.json
+            RUN_ID=$(jq -r '.databaseId' /tmp/run.json)
+            STATUS=$(jq -r '.status' /tmp/run.json)
+            CONCLUSION=$(jq -r '.conclusion' /tmp/run.json)
+            echo "poll $i: run=$RUN_ID status=$STATUS conclusion=$CONCLUSION"
+            if [ "$STATUS" = "completed" ]; then
+              if [ "$CONCLUSION" = "success" ]; then
+                echo "CI passed."
+                exit 0
+              else
+                echo "::error::CI concluded with: $CONCLUSION"
+                gh run view "$RUN_ID" --log-failed || true
+                exit 1
+              fi
+            fi
+            sleep 20
+          done
+          echo "::error::CI did not complete within 30 minutes"
+          exit 1
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Trigger Release workflow
+        run: |
+          V="${{ inputs.version }}"
+          echo "Triggering Release workflow with version=$V"
+          gh workflow run release.yml \
+            --ref main \
+            -f version="$V" \
+            -f ref="main"
+          echo "Release workflow triggered."
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Monitor Release workflow
+        run: |
+          V="${{ inputs.version }}"
+          echo "Waiting for Release workflow to start..."
+          sleep 10
+          # Find the most recent Release workflow run
+          for i in $(seq 1 10); do
+            gh run list --branch main --workflow release.yml --limit 1 --json databaseId,status \
+              --jq '.[0]' > /tmp/rel.json
+            RUN_ID=$(jq -r '.databaseId' /tmp/rel.json)
+            if [ -n "$RUN_ID" ] && [ "$RUN_ID" != "null" ]; then
+              echo "Release run: $RUN_ID"
+              break
+            fi
+            echo "Waiting for Release run to appear (attempt $i)..."
+            sleep 5
+          done
+
+          if [ -z "$RUN_ID" ] || [ "$RUN_ID" = "null" ]; then
+            echo "::error::Could not find Release workflow run"
+            exit 1
+          fi
+
+          # Poll for completion (up to 45 min)
+          for i in $(seq 1 90); do
+            gh run view "$RUN_ID" --json status,conclusion --jq '{status,conclusion}' > /tmp/rel_status.json
+            S=$(jq -r '.status' /tmp/rel_status.json)
+            C=$(jq -r '.conclusion' /tmp/rel_status.json)
+            echo "poll $i: status=$S conclusion=$C"
+            if [ "$S" = "completed" ]; then
+              if [ "$C" = "success" ]; then
+                echo "Release workflow succeeded."
+                echo "Draft release $V created."
+                exit 0
+              else
+                echo "::error::Release workflow concluded with: $C"
+                gh run view "$RUN_ID" --log-failed || true
+                exit 1
+              fi
+            fi
+            sleep 30
+          done
+          echo "::error::Release workflow did not complete within 45 minutes"
+          exit 1
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -1,0 +1,56 @@
+diff --git a/vendor/btls-sys/build/main.rs b/vendor/btls-sys/build/main.rs
+index 0825ff5..21efd93 100644
+--- a/vendor/btls-sys/build/main.rs
++++ b/vendor/btls-sys/build/main.rs
+@@ -432,6 +432,51 @@ fn get_extra_clang_args_for_bindgen(config: &Config) -> Vec<String> {
+                     // Uh... let's try anyway, I guess?
+                 }
+             }
++
++            // NDK r26+ rejects unversioned target triples from `sys/cdefs.h`
++            // with `#error Unversioned target triples are not supported!`.
++            // bindgen invokes libclang with the host's default target unless
++            // an explicit `--target` is passed, so the headers reject the
++            // triple even when the C/C++ build via cmake succeeds (cargo-ndk
++            // exports `--target=...` in `CFLAGS_*` but those are not seen by
++            // bindgen). Append the API level from `ANDROID_PLATFORM` (set by
++            // cargo-ndk and other NDK build wrappers) to build the versioned
++            // LLVM triple the NDK's headers require.
++            let api_level = std::env::var("ANDROID_PLATFORM")
++                .or_else(|_| std::env::var("ANDROID_NATIVE_API_LEVEL"))
++                .ok()
++                .and_then(|raw| {
++                    let raw = raw.trim();
++                    let stripped = raw.strip_prefix("android-").unwrap_or(raw);
++                    if !stripped.is_empty() && stripped.chars().all(|c| c.is_ascii_digit()) {
++                        Some(stripped.to_owned())
++                    } else {
++                        None
++                    }
++                });
++
++            if let Some(api) = api_level {
++                // The Rust target triple for 32-bit ARM (`armv7-linux-androideabi`)
++                // has to be translated to the LLVM form `armv7a-linux-androideabi`
++                // that the NDK ships prebuilt clang wrappers for. All other
++                // Android triples (`aarch64-linux-android`, `i686-linux-android`,
++                // `x86_64-linux-android`) append the API level directly.
++                let versioned_target = if config.target.starts_with("armv7-linux-androideabi") {
++                    format!("armv7a-linux-androideabi{api}")
++                } else {
++                    format!("{}{api}", config.target)
++                };
++                eprintln!("android bindgen target={versioned_target}");
++                // Pass as a single `--target=` argument. Some libclang
++                // builds reject the split form (`--target`, `<triple>`) and
++                // treat the bare triple as a linker input.
++                params.push(format!("--target={versioned_target}"));
++            } else {
++                println!(
++                    "cargo:warning=ANDROID_PLATFORM not set; bindgen may fail on NDK r26+ \
++                     with `Unversioned target triples are not supported!`"
++                );
++            }
+         }
+         _ => {}
+     }
