@@ -43,6 +43,9 @@ jobs:
       - name: Clone cfsolve backend
         run: |
           git clone --depth 1 https://github.com/chris124567/cfsolve.git ../cfsolve
+          # Pin to a known-working commit to avoid regressions from
+          # untested upstream changes.
+          cd ../cfsolve && git fetch --depth 1 origin d34d5fe && git checkout d34d5fe
       - name: Patch cfsolve (deobfuscate export)
         run: |
           cd ../cfsolve
@@ -69,6 +72,9 @@ jobs:
       - name: Clone cfsolve backend
         run: |
           git clone --depth 1 https://github.com/chris124567/cfsolve.git ../cfsolve
+          # Pin to a known-working commit to avoid regressions from
+          # untested upstream changes.
+          cd ../cfsolve && git fetch --depth 1 origin d34d5fe && git checkout d34d5fe
       - name: Patch cfsolve (deobfuscate export)
         run: |
           cd ../cfsolve
@@ -95,6 +101,9 @@ jobs:
       - name: Clone cfsolve backend
         run: |
           git clone --depth 1 https://github.com/chris124567/cfsolve.git ../cfsolve
+          # Pin to a known-working commit to avoid regressions from
+          # untested upstream changes.
+          cd ../cfsolve && git fetch --depth 1 origin d34d5fe && git checkout d34d5fe
       - name: Patch cfsolve (deobfuscate export)
         run: |
           cd ../cfsolve
@@ -135,6 +144,9 @@ jobs:
       - name: Clone cfsolve backend
         run: |
           git clone --depth 1 https://github.com/chris124567/cfsolve.git ../cfsolve
+          # Pin to a known-working commit to avoid regressions from
+          # untested upstream changes.
+          cd ../cfsolve && git fetch --depth 1 origin d34d5fe && git checkout d34d5fe
       - name: Patch cfsolve (deobfuscate export)
         run: |
           cd ../cfsolve
@@ -147,6 +159,8 @@ jobs:
       - name: Run live Cloudflare test
         env:
           CFSOLVE_PROFILE: ../cfsolve/profiles/safari-26-ios.json
+          LIVE_TEST_PROXY_LIST: https://proxy-scraper.de/socks5.txt
+          LIVE_TEST_MAX_PROXIES: "10"
         run: cargo test --test live_cloudflare --features live-test -- --ignored --nocapture
 
   build-cross:
@@ -173,6 +187,9 @@ jobs:
       - name: Clone cfsolve backend
         run: |
           git clone --depth 1 https://github.com/chris124567/cfsolve.git ../cfsolve
+          # Pin to a known-working commit to avoid regressions from
+          # untested upstream changes.
+          cd ../cfsolve && git fetch --depth 1 origin d34d5fe && git checkout d34d5fe
       - name: Patch cfsolve (deobfuscate export)
         run: |
           cd ../cfsolve
