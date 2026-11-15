@@ -148,11 +148,7 @@ jobs:
           echo "LIBCLANG_PATH=$LIBCLANG_PATH" >> "$GITHUB_ENV"
 
       - name: Clone cfsolve backend
-        run: |
-          git clone https://github.com/chris124567/cfsolve.git ../cfsolve
-          # Pin to a known-working commit to avoid regressions from
-          # untested upstream changes.
-          cd ../cfsolve && git checkout d34d5fe
+        run: git clone --depth 1 https://github.com/chris124567/cfsolve.git ../cfsolve
       - name: Patch cfsolve (deobfuscate export)
         run: |
           cd ../cfsolve
