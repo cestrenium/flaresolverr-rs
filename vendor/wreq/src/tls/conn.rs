@@ -424,7 +424,8 @@ impl TlsConnectorBuilder {
                 }
             }
             if let Some(ref ids) = opts.requested_trust_anchors {
-                if btls_sys::SSL_CTX_set1_requested_trust_anchors(ctx, ids.as_ptr(), ids.len()) != 1
+                if btls_sys::SSL_CTX_set1_requested_trust_anchors(ctx, ids.as_ptr(), ids.len())
+                    != 1
                 {
                     return Err(Error::tls(btls::error::ErrorStack::get()));
                 }
