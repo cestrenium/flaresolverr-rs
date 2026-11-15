@@ -42,10 +42,10 @@ jobs:
         run: echo "LIBCLANG_PATH=$(llvm-config --libdir)" >> "$GITHUB_ENV"
       - name: Clone cfsolve backend
         run: |
-          git clone --depth 1 https://github.com/chris124567/cfsolve.git ../cfsolve
+          git clone https://github.com/chris124567/cfsolve.git ../cfsolve
           # Pin to a known-working commit to avoid regressions from
           # untested upstream changes.
-          cd ../cfsolve && git fetch --depth 1 origin d34d5fe && git checkout d34d5fe
+          cd ../cfsolve && git checkout d34d5fe
       - name: Patch cfsolve (deobfuscate export)
         run: |
           cd ../cfsolve
@@ -71,10 +71,10 @@ jobs:
         run: echo "LIBCLANG_PATH=$(llvm-config --libdir)" >> "$GITHUB_ENV"
       - name: Clone cfsolve backend
         run: |
-          git clone --depth 1 https://github.com/chris124567/cfsolve.git ../cfsolve
+          git clone https://github.com/chris124567/cfsolve.git ../cfsolve
           # Pin to a known-working commit to avoid regressions from
           # untested upstream changes.
-          cd ../cfsolve && git fetch --depth 1 origin d34d5fe && git checkout d34d5fe
+          cd ../cfsolve && git checkout d34d5fe
       - name: Patch cfsolve (deobfuscate export)
         run: |
           cd ../cfsolve
@@ -100,10 +100,10 @@ jobs:
         run: echo "LIBCLANG_PATH=$(llvm-config --libdir)" >> "$GITHUB_ENV"
       - name: Clone cfsolve backend
         run: |
-          git clone --depth 1 https://github.com/chris124567/cfsolve.git ../cfsolve
+          git clone https://github.com/chris124567/cfsolve.git ../cfsolve
           # Pin to a known-working commit to avoid regressions from
           # untested upstream changes.
-          cd ../cfsolve && git fetch --depth 1 origin d34d5fe && git checkout d34d5fe
+          cd ../cfsolve && git checkout d34d5fe
       - name: Patch cfsolve (deobfuscate export)
         run: |
           cd ../cfsolve
@@ -143,10 +143,10 @@ jobs:
         run: echo "LIBCLANG_PATH=$(llvm-config --libdir)" >> "$GITHUB_ENV"
       - name: Clone cfsolve backend
         run: |
-          git clone --depth 1 https://github.com/chris124567/cfsolve.git ../cfsolve
+          git clone https://github.com/chris124567/cfsolve.git ../cfsolve
           # Pin to a known-working commit to avoid regressions from
           # untested upstream changes.
-          cd ../cfsolve && git fetch --depth 1 origin d34d5fe && git checkout d34d5fe
+          cd ../cfsolve && git checkout d34d5fe
       - name: Patch cfsolve (deobfuscate export)
         run: |
           cd ../cfsolve
@@ -186,10 +186,10 @@ jobs:
           echo "Using LIBCLANG_PATH=$LIBCLANG_PATH"
       - name: Clone cfsolve backend
         run: |
-          git clone --depth 1 https://github.com/chris124567/cfsolve.git ../cfsolve
+          git clone https://github.com/chris124567/cfsolve.git ../cfsolve
           # Pin to a known-working commit to avoid regressions from
           # untested upstream changes.
-          cd ../cfsolve && git fetch --depth 1 origin d34d5fe && git checkout d34d5fe
+          cd ../cfsolve && git checkout d34d5fe
       - name: Patch cfsolve (deobfuscate export)
         run: |
           cd ../cfsolve
