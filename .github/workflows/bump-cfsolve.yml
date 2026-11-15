@@ -125,10 +125,11 @@ jobs:
         run: |
           V="${{ inputs.version }}"
           git add -A
-          git commit -m "chore: bump cfsolve to latest (${{ env.CFSOLVE_SHA:0:7 }}), release $V
+          SHORT_SHA="${CFSOLVE_SHA:0:7}"
+          git commit -m "chore: bump cfsolve to latest ($SHORT_SHA), release $V
 
-          Updated vendored deps from cfsolve commit ${{ env.CFSOLVE_SHA }}.
-          Commit message: ${{ env.CFSOLVE_MSG }}
+          Updated vendored deps from cfsolve commit $CFSOLVE_SHA.
+          Commit message: $CFSOLVE_MSG
 
           Bumped version to $V."
 
