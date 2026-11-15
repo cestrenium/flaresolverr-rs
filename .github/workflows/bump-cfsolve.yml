@@ -97,6 +97,16 @@ jobs:
           # the patch file in patches/ is used by CI/release workflows.
           echo "Deobfuscate export patch is in patches/ and applied by CI/release workflows."
 
+      - name: Install Rust toolchain (for cargo fmt)
+        run: rustup show
+
+      - name: Format vendored code
+        run: |
+          # The fresh vendor from cfsolve may contain unformatted code.
+          # Run cargo fmt to fix it so the CI format check passes.
+          cargo fmt --all
+          echo "Formatted all code (including vendor)."
+
       - name: Bump version in Cargo.toml
         run: |
           V="${{ inputs.version }}"
@@ -126,6 +136,13 @@ jobs:
         run: |
           V="${{ inputs.version }}"
           git add -A
+          # Check if there are changes to commit (a prior run may have
+          # already pushed the version bump).
+          if git diff --cached --quiet; then
+            echo "No changes to commit (version already bumped in a prior run)."
+            echo "Continuing to CI wait / release trigger."
+            exit 0
+          fi
           SHORT_SHA="${CFSOLVE_SHA:0:7}"
           git commit -m "chore: bump cfsolve to latest ($SHORT_SHA), release $V
 
