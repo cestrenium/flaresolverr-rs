@@ -1,6 +1,6 @@
 [package]
 name = "flaresolverr-rs"
-version = "0.1.7"
+version = "0.1.8"
 edition = "2021"
 description = "FlareSolverr-compatible API server backed by cfsolve (no real browser)"
 license = "MIT"

@@ -199,19 +199,18 @@ jobs:
         run: |
           V="${{ needs.resolve-version.outputs.version }}"
           mkdir -p dist
-          # x86_64 linux
-          cp target/release/flaresolverr-rs "dist/flaresolverr-rs-${V}-linux-x86_64"
-          # aarch64 android
-          cp target/aarch64-linux-android/release/flaresolverr-rs "dist/flaresolverr-rs-${V}-android-arm64"
-          # Tarballs
+          # Copy binaries as just "flaresolverr-rs" (no version in the filename)
+          cp target/release/flaresolverr-rs "dist/flaresolverr-rs-linux-x86_64"
+          cp target/aarch64-linux-android/release/flaresolverr-rs "dist/flaresolverr-rs-android-arm64"
+          # Tarballs (version + target in the tarball name, binary inside is "flaresolverr-rs-<target>")
           cd dist
-          tar czf "flaresolverr-rs-${V}-linux-x86_64.tar.gz" "flaresolverr-rs-${V}-linux-x86_64"
-          tar czf "flaresolverr-rs-${V}-android-arm64.tar.gz" "flaresolverr-rs-${V}-android-arm64"
+          tar czf "flaresolverr-rs-${V}-linux-x86_64.tar.gz" "flaresolverr-rs-linux-x86_64"
+          tar czf "flaresolverr-rs-${V}-android-arm64.tar.gz" "flaresolverr-rs-android-arm64"
           # Checksums
           sha256sum \
-            "flaresolverr-rs-${V}-linux-x86_64" \
+            "flaresolverr-rs-linux-x86_64" \
             "flaresolverr-rs-${V}-linux-x86_64.tar.gz" \
-            "flaresolverr-rs-${V}-android-arm64" \
+            "flaresolverr-rs-android-arm64" \
             "flaresolverr-rs-${V}-android-arm64.tar.gz" \
             > "checksums-${V}.txt"
           echo "=== final release artifacts ==="
@@ -230,9 +229,9 @@ jobs:
             --generate-notes \
             --target "$COMMIT_SHA" \
             --title "$V" \
-            flaresolverr-rs-${V}-linux-x86_64 \
+            flaresolverr-rs-linux-x86_64 \
             flaresolverr-rs-${V}-linux-x86_64.tar.gz \
-            flaresolverr-rs-${V}-android-arm64 \
+            flaresolverr-rs-android-arm64 \
             flaresolverr-rs-${V}-android-arm64.tar.gz \
             checksums-${V}.txt
           echo "Draft release $V created."
