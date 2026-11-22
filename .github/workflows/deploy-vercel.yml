@@ -34,9 +34,9 @@ jobs:
 
       - name: Link or create Vercel project
         run: |
-          # Try to link the project using the stored IDs. If the project
-          # doesn't exist yet (first deploy), create it via 'vercel link --yes'.
-          # vercel link writes .vercel/project.json with the org/project IDs.
+          # Unset VERCEL_PROJECT_ID so vercel link creates a new project
+          # instead of confirming a non-existent one.
+          unset VERCEL_PROJECT_ID
           vercel link --yes --token=${{ secrets.VERCEL_TOKEN }}
           echo "Project linked."
           # Print the project ID so it can be saved as a secret for future runs.
@@ -45,7 +45,7 @@ jobs:
             ORG_ID=$(jq -r '.orgId' .vercel/project.json)
             echo "VERCEL_PROJECT_ID=$PROJECT_ID"
             echo "VERCEL_ORG_ID=$ORG_ID"
-            echo "::notice::Project ID: $PROJECT_ID — save this as VERCEL_PROJECT_ID secret if not already set"
+            echo "::notice::Project ID: $PROJECT_ID — update your VERCEL_PROJECT_ID secret to match"
           fi
         env:
           VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
