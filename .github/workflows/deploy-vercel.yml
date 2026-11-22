@@ -34,21 +34,43 @@ jobs:
 
       - name: Link or create Vercel project
         run: |
-          # Unset VERCEL_PROJECT_ID so vercel link creates a new project
-          # instead of confirming a non-existent one.
-          unset VERCEL_PROJECT_ID
-          vercel link --yes --token=${{ secrets.VERCEL_TOKEN }}
-          echo "Project linked."
-          # Print the project ID so it can be saved as a secret for future runs.
-          if [ -f .vercel/project.json ]; then
-            PROJECT_ID=$(jq -r '.projectId' .vercel/project.json)
-            ORG_ID=$(jq -r '.orgId' .vercel/project.json)
-            echo "VERCEL_PROJECT_ID=$PROJECT_ID"
-            echo "VERCEL_ORG_ID=$ORG_ID"
-            echo "::notice::Project ID: $PROJECT_ID — update your VERCEL_PROJECT_ID secret to match"
+          # Try to use the existing project (if VERCEL_PROJECT_ID is set
+          # and the project exists). If it doesn't exist, create a new one.
+          EXISTING_PROJECT_ID="${{ secrets.VERCEL_PROJECT_ID }}"
+          ORG_ID="${{ secrets.VERCEL_ORG_ID }}"
+          TOKEN="${{ secrets.VERCEL_TOKEN }}"
+
+          if [ -n "$EXISTING_PROJECT_ID" ] && [ "$EXISTING_PROJECT_ID" != "" ]; then
+            echo "Checking if project $EXISTING_PROJECT_ID exists..."
+            # vercel inspect returns 0 if the project exists, non-zero otherwise
+            if vercel project inspect "$EXISTING_PROJECT_ID" --token="$TOKEN" --scope="$ORG_ID" 2>/dev/null; then
+              echo "Project $EXISTING_PROJECT_ID exists — using it."
+              # Write .vercel/project.json so subsequent commands use the right project
+              mkdir -p .vercel
+              jq -n \
+                --arg orgId "$ORG_ID" \
+                --arg projectId "$EXISTING_PROJECT_ID" \
+                '{orgId: $orgId, projectId: $projectId, settings: {}}' \
+                > .vercel/project.json
+              exit 0
+            else
+              echo "Project $EXISTING_PROJECT_ID not found — will create a new one."
+            fi
+          else
+            echo "VERCEL_PROJECT_ID not set — will create a new project."
           fi
-        env:
-          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+
+          # Create a new project by linking
+          # Unset VERCEL_PROJECT_ID so vercel link creates instead of confirming
+          unset VERCEL_PROJECT_ID
+          vercel link --yes --token="$TOKEN"
+          echo "New project created and linked."
+
+          if [ -f .vercel/project.json ]; then
+            NEW_PROJECT_ID=$(jq -r '.projectId' .vercel/project.json)
+            echo "::notice::New project created: $NEW_PROJECT_ID"
+            echo "::notice::Update your VERCEL_PROJECT_ID secret to this value for future runs."
+          fi
 
       - name: Pull Vercel environment
         run: vercel pull --yes --environment=${{ inputs.environment }} --token=${{ secrets.VERCEL_TOKEN }}
