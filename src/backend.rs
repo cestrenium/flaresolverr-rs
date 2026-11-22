@@ -302,16 +302,17 @@ fn extract_user_agent(profile_path: &str) -> String {
         Ok(d) => d,
         Err(_) => return fallback,
     };
-    let v: serde_json::Value = match serde_json::from_str(&data) {
-        Ok(v) => v,
-        Err(_) => return fallback,
-    };
+    extract_user_agent_from_json(&data).unwrap_or(fallback)
+}
+
+/// Extract User-Agent from a profile JSON string (for embedded profiles).
+pub fn extract_user_agent_from_json(profile_json: &str) -> Option<String> {
+    let v: serde_json::Value = serde_json::from_str(profile_json).ok()?;
     v.get("transport")
         .and_then(|t| t.get("headers"))
         .and_then(|h| h.get("User-Agent"))
         .and_then(|ua| ua.as_str())
         .map(|s| s.to_string())
-        .unwrap_or(fallback)
 }
 
 // ---------------------------------------------------------------------------

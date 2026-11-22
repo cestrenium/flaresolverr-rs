@@ -22,6 +22,7 @@ pub fn app(state: AppState) -> Router {
         .route("/", get(service_info).post(v1_command))
         .route("/health", get(health))
         .route("/v1", post(v1_command))
+        .layer(axum::middleware::from_fn(crate::auth::bearer_auth))
         .layer(CorsLayer::permissive())
         .layer(TraceLayer::new_for_http())
         .with_state(state)

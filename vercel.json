@@ -1,0 +1,13 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "functions": {
+    "api/v1.rs": {
+      "maxDuration": 300
+    }
+  },
+  "routes": [
+    { "src": "/v1", "dest": "/api/v1" },
+    { "src": "/health", "dest": "/api/health" },
+    { "src": "/", "dest": "/api/info" }
+  ]
+}
