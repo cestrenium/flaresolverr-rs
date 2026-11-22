@@ -198,14 +198,17 @@ jobs:
       - name: Package artifacts
         run: |
           V="${{ needs.resolve-version.outputs.version }}"
-          mkdir -p dist
-          # Copy binaries as just "flaresolverr-rs" (no version in the filename)
-          cp target/release/flaresolverr-rs "dist/flaresolverr-rs-linux-x86_64"
-          cp target/aarch64-linux-android/release/flaresolverr-rs "dist/flaresolverr-rs-android-arm64"
-          # Tarballs (xz-compressed; version + target in the tarball name)
+          mkdir -p dist/linux-x86_64 dist/android-arm64
+          # Copy binaries as just "flaresolverr-rs" (no OS/arch suffix)
+          cp target/release/flaresolverr-rs dist/linux-x86_64/flaresolverr-rs
+          cp target/aarch64-linux-android/release/flaresolverr-rs dist/android-arm64/flaresolverr-rs
+          # Tarballs (xz-compressed; binary inside is named "flaresolverr-rs")
           cd dist
-          tar cJf "flaresolverr-rs-${V}-linux-x86_64.tar.xz" "flaresolverr-rs-linux-x86_64"
-          tar cJf "flaresolverr-rs-${V}-android-arm64.tar.xz" "flaresolverr-rs-android-arm64"
+          tar cJf "flaresolverr-rs-${V}-linux-x86_64.tar.xz" -C linux-x86_64 flaresolverr-rs
+          tar cJf "flaresolverr-rs-${V}-android-arm64.tar.xz" -C android-arm64 flaresolverr-rs
+          # Standalone binaries (with target suffix in the asset name for clarity)
+          cp linux-x86_64/flaresolverr-rs flaresolverr-rs-linux-x86_64
+          cp android-arm64/flaresolverr-rs flaresolverr-rs-android-arm64
           # Checksums
           sha256sum \
             "flaresolverr-rs-linux-x86_64" \
@@ -217,6 +220,9 @@ jobs:
           ls -la
           echo "=== checksums ==="
           cat "checksums-${V}.txt"
+          echo "=== tarball contents ==="
+          tar tJf "flaresolverr-rs-${V}-linux-x86_64.tar.xz"
+          tar tJf "flaresolverr-rs-${V}-android-arm64.tar.xz"
 
       - name: Create draft release
         run: |

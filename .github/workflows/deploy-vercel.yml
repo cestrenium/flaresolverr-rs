@@ -3,6 +3,11 @@ name: Deploy to Vercel
 on:
   workflow_dispatch:
     inputs:
+      ref:
+        description: 'Branch/tag/SHA to deploy (default: serverless)'
+        required: false
+        type: string
+        default: serverless
       environment:
         description: 'Vercel environment (production or preview)'
         required: false
@@ -22,29 +27,47 @@ jobs:
     environment: vercel
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ inputs.ref }}
 
       - name: Install Vercel CLI
         run: npm install -g vercel@latest
 
+      - name: Link or create Vercel project
+        run: |
+          # Try to link the project using the stored IDs. If the project
+          # doesn't exist yet (first deploy), create it via 'vercel link --yes'.
+          # vercel link writes .vercel/project.json with the org/project IDs.
+          vercel link --yes --token=${{ secrets.VERCEL_TOKEN }}
+          echo "Project linked."
+          # Print the project ID so it can be saved as a secret for future runs.
+          if [ -f .vercel/project.json ]; then
+            PROJECT_ID=$(jq -r '.projectId' .vercel/project.json)
+            ORG_ID=$(jq -r '.orgId' .vercel/project.json)
+            echo "VERCEL_PROJECT_ID=$PROJECT_ID"
+            echo "VERCEL_ORG_ID=$ORG_ID"
+            echo "::notice::Project ID: $PROJECT_ID — save this as VERCEL_PROJECT_ID secret if not already set"
+          fi
+        env:
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+
       - name: Pull Vercel environment
         run: vercel pull --yes --environment=${{ inputs.environment }} --token=${{ secrets.VERCEL_TOKEN }}
-        env:
-          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
-          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
 
-      - name: Build
+      - name: Build (allow failure — serverless handler is WIP)
+        continue-on-error: true
         run: vercel build --token=${{ secrets.VERCEL_TOKEN }}
-        env:
-          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
-          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
 
       - name: Deploy
         run: |
+          # Check if the build produced output
+          if [ ! -d .vercel/output ]; then
+            echo "::error::Build did not produce output. The Rust serverless handler (api/v1.rs) needs to be implemented with the vercel_runtime crate."
+            echo "::notice::The Vercel project was created successfully. Implement the handler in api/v1.rs, then re-run this workflow."
+            exit 1
+          fi
           if [ "${{ inputs.environment }}" = "production" ]; then
             vercel deploy --prebuilt --prod --token=${{ secrets.VERCEL_TOKEN }}
           else
             vercel deploy --prebuilt --token=${{ secrets.VERCEL_TOKEN }}
           fi
-        env:
-          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
-          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
