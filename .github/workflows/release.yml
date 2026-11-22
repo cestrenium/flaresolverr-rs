@@ -202,16 +202,16 @@ jobs:
           # Copy binaries as just "flaresolverr-rs" (no version in the filename)
           cp target/release/flaresolverr-rs "dist/flaresolverr-rs-linux-x86_64"
           cp target/aarch64-linux-android/release/flaresolverr-rs "dist/flaresolverr-rs-android-arm64"
-          # Tarballs (version + target in the tarball name, binary inside is "flaresolverr-rs-<target>")
+          # Tarballs (xz-compressed; version + target in the tarball name)
           cd dist
-          tar czf "flaresolverr-rs-${V}-linux-x86_64.tar.gz" "flaresolverr-rs-linux-x86_64"
-          tar czf "flaresolverr-rs-${V}-android-arm64.tar.gz" "flaresolverr-rs-android-arm64"
+          tar cJf "flaresolverr-rs-${V}-linux-x86_64.tar.xz" "flaresolverr-rs-linux-x86_64"
+          tar cJf "flaresolverr-rs-${V}-android-arm64.tar.xz" "flaresolverr-rs-android-arm64"
           # Checksums
           sha256sum \
             "flaresolverr-rs-linux-x86_64" \
-            "flaresolverr-rs-${V}-linux-x86_64.tar.gz" \
+            "flaresolverr-rs-${V}-linux-x86_64.tar.xz" \
             "flaresolverr-rs-android-arm64" \
-            "flaresolverr-rs-${V}-android-arm64.tar.gz" \
+            "flaresolverr-rs-${V}-android-arm64.tar.xz" \
             > "checksums-${V}.txt"
           echo "=== final release artifacts ==="
           ls -la
@@ -224,15 +224,20 @@ jobs:
           COMMIT_SHA=$(git rev-parse HEAD)
           echo "Creating draft release $V from commit $COMMIT_SHA"
           cd dist
+          # Delete existing draft for this version if it exists (from a prior run)
+          if gh release view "$V" --repo cestrenium/flaresolverr-rs >/dev/null 2>&1; then
+            echo "Deleting existing draft release $V"
+            gh release delete "$V" --repo cestrenium/flaresolverr-rs --yes
+          fi
           gh release create "$V" \
             --draft \
             --generate-notes \
             --target "$COMMIT_SHA" \
             --title "$V" \
             flaresolverr-rs-linux-x86_64 \
-            flaresolverr-rs-${V}-linux-x86_64.tar.gz \
+            flaresolverr-rs-${V}-linux-x86_64.tar.xz \
             flaresolverr-rs-android-arm64 \
-            flaresolverr-rs-${V}-android-arm64.tar.gz \
+            flaresolverr-rs-${V}-android-arm64.tar.xz \
             checksums-${V}.txt
           echo "Draft release $V created."
         env:
