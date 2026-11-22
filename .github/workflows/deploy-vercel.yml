@@ -54,18 +54,11 @@ jobs:
       - name: Pull Vercel environment
         run: vercel pull --yes --environment=${{ inputs.environment }} --token=${{ secrets.VERCEL_TOKEN }}
 
-      - name: Build (allow failure — serverless handler is WIP)
-        continue-on-error: true
+      - name: Build
         run: vercel build --token=${{ secrets.VERCEL_TOKEN }}
 
       - name: Deploy
         run: |
-          # Check if the build produced output
-          if [ ! -d .vercel/output ]; then
-            echo "::error::Build did not produce output. The Rust serverless handler (api/v1.rs) needs to be implemented with the vercel_runtime crate."
-            echo "::notice::The Vercel project was created successfully. Implement the handler in api/v1.rs, then re-run this workflow."
-            exit 1
-          fi
           if [ "${{ inputs.environment }}" = "production" ]; then
             vercel deploy --prebuilt --prod --token=${{ secrets.VERCEL_TOKEN }}
           else

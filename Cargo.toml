@@ -11,6 +11,18 @@ default-run = "flaresolverr-rs"
 name = "flaresolverr-rs"
 path = "src/main.rs"
 
+[[bin]]
+name = "v1"
+path = "api/v1.rs"
+
+[[bin]]
+name = "health"
+path = "api/health.rs"
+
+[[bin]]
+name = "info"
+path = "api/info.rs"
+
 [lib]
 name = "flaresolverr_rs"
 path = "src/lib.rs"
@@ -61,6 +73,10 @@ async-trait = "0.1"
 
 # URL parsing (re-used type from cfsolve's dependency tree)
 url = "2"
+
+# Vercel serverless runtime
+vercel_runtime = "1"
+http-body-util = "0.1"
 
 # ---------------------------------------------------------------------------
 # cfsolve patches (MANDATORY). The vendored wreq / btls-sys / http2 add
