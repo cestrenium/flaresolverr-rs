@@ -1,14 +1,24 @@
-//! Vercel serverless function: POST /v1
+//! Vercel serverless handler — single entry point for all routes.
 //!
-//! Handles FlareSolverr-compatible command requests. The cfsolve profile is
-//! embedded at compile time; sessions are stored in Upstash Redis.
+//! Uses the official Vercel Rust runtime (vercel_runtime v2 with axum feature)
+//! to run an axum Router as a serverless function. All paths are rewritten
+//! to /api/handler via vercel.json.
+//!
+//! The cfsolve profile is embedded at compile time; sessions are stored in
+//! Upstash Redis via REST API.
 
 use std::sync::Arc;
 use std::time::Duration;
 
-use http_body_util::BodyExt;
+use axum::body::Bytes;
+use axum::extract::State;
+use axum::http::HeaderMap;
+use axum::response::Response;
+use axum::{Json, Router};
 use serde_json::Value;
-use vercel_runtime::{run, Body, Error, Request, Response, StatusCode};
+use tower::ServiceBuilder;
+use vercel_runtime::axum::VercelLayer;
+use vercel_runtime::Error;
 
 use flaresolverr_rs::api::{ok_response, Request as FsRequest, DEFAULT_SESSION_TTL_MINUTES};
 use flaresolverr_rs::backend::{extract_user_agent_from_json, CfsolveSolver, SolveOptions, Solver};
@@ -23,33 +33,39 @@ const ANSWERS_JSON: &str = include_str!("../cfsolve/profiles/safari-26-ios/answe
 const CHALLENGE_PAGE_ANSWERS_JSON: &str =
     include_str!("../cfsolve/profiles/safari-26-ios/challenge-page-answers.json");
 
+/// Maximum request body size (1 MiB).
+const MAX_BODY: usize = 1 << 20;
+
 /// Build a cfsolve Browser from embedded profile data (no filesystem IO).
 fn build_browser() -> cfsolve::Browser {
     let fingerprint: Value =
         serde_json::from_str(PROFILE_JSON).expect("embedded profile is valid JSON");
-
     let answers: cfsolve::Answers =
         serde_json::from_str(ANSWERS_JSON).expect("embedded answers are valid JSON");
-
     let challenge_page_answers: cfsolve::Answers =
         serde_json::from_str(CHALLENGE_PAGE_ANSWERS_JSON)
             .expect("embedded challenge-page answers are valid JSON");
-
     cfsolve::Browser::try_new(fingerprint, Some(answers), Some(challenge_page_answers))
         .expect("failed to build embedded cfsolve Browser")
 }
 
+/// Serverless state — built once per cold start.
+#[derive(Clone)]
+struct HandlerState {
+    solver: Arc<dyn Solver>,
+    redis: Option<Arc<RedisSessionRegistry>>,
+    config: Config,
+}
+
 /// Check Bearer token auth. Returns true if authorized.
-fn check_auth(req: &Request) -> bool {
+fn check_auth(headers: &HeaderMap) -> bool {
     let expected = std::env::var("FLARESOLVERR_AUTH_TOKEN")
         .ok()
         .filter(|s| !s.is_empty());
-
     match expected {
-        None => true, // Auth disabled
+        None => true,
         Some(token) => {
-            let auth_header = req
-                .headers()
+            let auth_header = headers
                 .get("authorization")
                 .and_then(|v| v.to_str().ok())
                 .unwrap_or("");
@@ -78,25 +94,91 @@ fn build_redis() -> Option<Arc<RedisSessionRegistry>> {
     RedisSessionRegistry::from_env(ttl).map(Arc::new)
 }
 
-/// Handle the FlareSolverr command.
-async fn handle_command(
-    req: &FsRequest,
-    solver: &Arc<dyn Solver>,
-    redis: &Option<Arc<RedisSessionRegistry>>,
-    config: &Config,
-) -> Result<Value, ApiError> {
-    let start_ms = ms_now();
-    let cmd = req.cmd.as_str();
+/// POST /v1 — the main command endpoint.
+async fn v1_command(
+    State(state): State<HandlerState>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    // Auth check
+    if !check_auth(&headers) {
+        let json = serde_json::json!({
+            "status": "error",
+            "message": "Unauthorized: invalid or missing Bearer token",
+            "version": VERSION,
+        });
+        return Response::builder()
+            .status(401)
+            .header("Content-Type", "application/json")
+            .body(axum::body::Body::from(json.to_string()))
+            .unwrap();
+    }
 
-    match cmd {
+    // Body size
+    if body.len() > MAX_BODY {
+        let json = error_json("body exceeds maximum size of 1 MiB");
+        return json_response(json);
+    }
+
+    // Parse JSON
+    let fs_req: FsRequest = match serde_json::from_slice(&body) {
+        Ok(r) => r,
+        Err(e) => {
+            let err = ApiError::InvalidJson(e.to_string());
+            return json_response(error_response(&err));
+        }
+    };
+
+    // Validate
+    if let Err(e) = fs_req.validate() {
+        return json_response(error_response(&e));
+    }
+
+    // Dispatch
+    match handle_command(&fs_req, &state).await {
+        Ok(json) => json_response(json),
+        Err(e) => json_response(error_response(&e)),
+    }
+}
+
+/// GET / — service information.
+async fn service_info(State(state): State<HandlerState>) -> Json<Value> {
+    let ua = state
+        .solver
+        .user_agent()
+        .unwrap_or("cfsolve (native solver)")
+        .to_string();
+    Json(serde_json::json!({
+        "msg": "FlareSolverr is ready!",
+        "version": VERSION,
+        "userAgent": ua,
+    }))
+}
+
+/// GET /health — health check.
+async fn health() -> Json<Value> {
+    let now = ms_now();
+    Json(serde_json::json!({
+        "status": "ok",
+        "message": "FlareSolverr is ready",
+        "version": VERSION,
+        "startTimestamp": now,
+        "endTimestamp": now,
+    }))
+}
+
+/// Handle the FlareSolverr command.
+async fn handle_command(req: &FsRequest, state: &HandlerState) -> Result<Value, ApiError> {
+    let start_ms = ms_now();
+    match req.cmd.as_str() {
         "request.get" | "request.post" => {
-            handle_request(req, solver, redis, config, start_ms).await
+            handle_request(req, state, start_ms).await
         }
         "sessions.create" => {
-            let proxy = config.proxy.clone();
-            let redis = redis.as_ref().ok_or(ApiError::Internal(
+            let redis = state.redis.as_ref().ok_or(ApiError::Internal(
                 "Redis not configured".into(),
             ))?;
+            let proxy = state.config.proxy.clone();
             let id = redis
                 .create(req.session.clone(), req.session_ttl_minutes, proxy)
                 .await?;
@@ -109,7 +191,7 @@ async fn handle_command(
             .unwrap())
         }
         "sessions.list" => {
-            let redis = redis.as_ref().ok_or(ApiError::Internal(
+            let redis = state.redis.as_ref().ok_or(ApiError::Internal(
                 "Redis not configured".into(),
             ))?;
             let ids = redis.list().await?;
@@ -122,7 +204,7 @@ async fn handle_command(
             .unwrap())
         }
         "sessions.destroy" => {
-            let redis = redis.as_ref().ok_or(ApiError::Internal(
+            let redis = state.redis.as_ref().ok_or(ApiError::Internal(
                 "Redis not configured".into(),
             ))?;
             let id = req
@@ -145,26 +227,24 @@ async fn handle_command(
 /// Handle request.get / request.post.
 async fn handle_request(
     req: &FsRequest,
-    solver: &Arc<dyn Solver>,
-    redis: &Option<Arc<RedisSessionRegistry>>,
-    config: &Config,
+    state: &HandlerState,
     start_ms: i64,
 ) -> Result<Value, ApiError> {
-    // Validate
     req.validate()?;
 
     let (proxy, existing_cookies) = if let Some(sid) = &req.session {
-        let redis = redis.as_ref().ok_or(ApiError::Internal(
+        let redis = state.redis.as_ref().ok_or(ApiError::Internal(
             "Redis not configured".into(),
         ))?;
         let session = redis.get(sid).await?;
         (session.proxy.clone(), session.cookies.clone())
     } else {
-        (config.proxy.clone(), Vec::new())
+        (state.config.proxy.clone(), Vec::new())
     };
 
     let options = SolveOptions { proxy };
-    let ua = solver
+    let ua = state
+        .solver
         .user_agent()
         .unwrap_or("cfsolve (native solver)")
         .to_string();
@@ -175,7 +255,8 @@ async fn handle_request(
         .any(|c| c.name == "cf_clearance" && !c.value.is_empty());
 
     if has_clearance {
-        let fetch_result = solver
+        let fetch_result = state
+            .solver
             .fetch_with_cookies(&req.url, &existing_cookies, &ua, &options)
             .await;
         if let Ok(result) = fetch_result {
@@ -200,7 +281,7 @@ async fn handle_request(
 
     // Full solve
     let timeout_ms = req.effective_timeout_ms();
-    let solve = solver.solve_url(&req.url, &options);
+    let solve = state.solver.solve_url(&req.url, &options);
     let result = match tokio::time::timeout(
         Duration::from_millis(timeout_ms as u64),
         solve,
@@ -213,7 +294,7 @@ async fn handle_request(
 
     let result = result?;
     if let Some(sid) = &req.session {
-        if let Some(redis) = redis {
+        if let Some(redis) = &state.redis {
             redis.store_cookies(sid, result.cookies.clone()).await?;
         }
     }
@@ -234,68 +315,58 @@ async fn handle_request(
     Ok(serde_json::to_value(resp).unwrap())
 }
 
-#[tokio::main]
-async fn main() -> Result<(), Error> {
-    run(handler).await
-}
-
-pub async fn handler(req: Request) -> Result<Response<Body>, Error> {
-    // Auth check (reads headers before consuming body)
-    if !check_auth(&req) {
-        let body = serde_json::json!({
-            "status": "error",
-            "message": "Unauthorized: invalid or missing Bearer token",
-            "version": VERSION,
-        });
-        return Ok(Response::builder()
-            .status(StatusCode::UNAUTHORIZED)
-            .header("Content-Type", "application/json")
-            .body(body.to_string().into())?);
-    }
-
-    // Parse the request body as FlareSolverr JSON
-    let (_, body) = req.into_parts();
-    let body_bytes = body.collect().await?.to_bytes();
-    let fs_req: FsRequest = match serde_json::from_slice(&body_bytes) {
-        Ok(r) => r,
-        Err(e) => {
-            let err = ApiError::InvalidJson(e.to_string());
-            return Ok(error_response(&err));
-        }
-    };
-
-    // Validate
-    if let Err(e) = fs_req.validate() {
-        return Ok(error_response(&e));
-    }
-
-    // Build services (cold-start initialization)
-    let solver = build_solver();
-    let redis = build_redis();
-    let config = Config::default();
-
-    // Dispatch
-    match handle_command(&fs_req, &solver, &redis, &config).await {
-        Ok(json) => Ok(Response::builder()
-            .status(StatusCode::OK)
-            .header("Content-Type", "application/json")
-            .body(json.to_string().into())?),
-        Err(e) => Ok(error_response(&e)),
-    }
-}
-
-fn error_response(err: &ApiError) -> Response<Body> {
+fn error_response(err: &ApiError) -> Value {
     let now = ms_now();
-    let body = serde_json::json!({
+    serde_json::json!({
         "status": "error",
         "message": err.message(),
         "startTimestamp": now,
         "endTimestamp": now,
         "version": VERSION,
-    });
+    })
+}
+
+fn error_json(msg: &str) -> Value {
+    let now = ms_now();
+    serde_json::json!({
+        "status": "error",
+        "message": msg,
+        "startTimestamp": now,
+        "endTimestamp": now,
+        "version": VERSION,
+    })
+}
+
+fn json_response(json: Value) -> Response {
     Response::builder()
-        .status(StatusCode::OK)
+        .status(200)
         .header("Content-Type", "application/json")
-        .body(body.to_string().into())
+        .body(axum::body::Body::from(json.to_string()))
         .unwrap()
+}
+
+#[tokio::main]
+async fn main() -> Result<(), Error> {
+    // Build state (cold-start initialization)
+    let solver = build_solver();
+    let redis = build_redis();
+    let config = Config::default();
+
+    let state = HandlerState {
+        solver,
+        redis,
+        config,
+    };
+
+    let router = Router::new()
+        .route("/", axum::routing::get(service_info).post(v1_command))
+        .route("/health", axum::routing::get(health))
+        .route("/v1", axum::routing::post(v1_command))
+        .with_state(state);
+
+    let app = ServiceBuilder::new()
+        .layer(VercelLayer::new())
+        .service(router);
+
+    vercel_runtime::run(app).await
 }
