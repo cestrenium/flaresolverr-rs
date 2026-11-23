@@ -8,13 +8,13 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
+use flaresolverr_rs::AppState;
 use flaresolverr_rs::api::{Cookie, DEFAULT_SESSION_TTL_MINUTES};
 use flaresolverr_rs::backend::{FetchResult, SolveOptions, SolveResult, Solver};
 use flaresolverr_rs::config::Config;
-use flaresolverr_rs::error::{ms_now, BackendError};
+use flaresolverr_rs::error::{BackendError, ms_now};
 use flaresolverr_rs::server;
 use flaresolverr_rs::session::SessionRegistry;
-use flaresolverr_rs::AppState;
 use tower::ServiceExt; // for Router::oneshot
 
 /// A mock solver that returns a canned successful solve.
@@ -154,10 +154,12 @@ async fn post_v1_request_get_success() {
     assert_eq!(json["message"], "Challenge solved successfully");
     assert_eq!(json["solution"]["status"], 200);
     assert_eq!(json["solution"]["url"], "https://example.com/");
-    assert!(json["solution"]["response"]
-        .as_str()
-        .unwrap()
-        .contains("Example"));
+    assert!(
+        json["solution"]["response"]
+            .as_str()
+            .unwrap()
+            .contains("Example")
+    );
     assert_eq!(json["solution"]["cookies"][0]["name"], "cf_clearance");
 }
 
@@ -183,10 +185,12 @@ async fn post_v1_missing_cmd_handled() {
     let (status, json) = post_v1(ok_state(), r#"{"url":"https://x.com/"}"#).await;
     assert_eq!(status, axum::http::StatusCode::OK);
     assert_eq!(json["status"], "error");
-    assert!(json["message"]
-        .as_str()
-        .unwrap()
-        .contains("cmd is required"));
+    assert!(
+        json["message"]
+            .as_str()
+            .unwrap()
+            .contains("cmd is required")
+    );
 }
 
 #[tokio::test]
@@ -194,10 +198,12 @@ async fn post_v1_unknown_command_rejected() {
     let (status, json) = post_v1(ok_state(), r#"{"cmd":"bogus"}"#).await;
     assert_eq!(status, axum::http::StatusCode::OK);
     assert_eq!(json["status"], "error");
-    assert!(json["message"]
-        .as_str()
-        .unwrap()
-        .contains("Unknown command"));
+    assert!(
+        json["message"]
+            .as_str()
+            .unwrap()
+            .contains("Unknown command")
+    );
 }
 
 #[tokio::test]
@@ -205,10 +211,12 @@ async fn post_v1_missing_url_rejected() {
     let (status, json) = post_v1(ok_state(), r#"{"cmd":"request.get"}"#).await;
     assert_eq!(status, axum::http::StatusCode::OK);
     assert_eq!(json["status"], "error");
-    assert!(json["message"]
-        .as_str()
-        .unwrap()
-        .contains("url is required"));
+    assert!(
+        json["message"]
+            .as_str()
+            .unwrap()
+            .contains("url is required")
+    );
 }
 
 #[tokio::test]
@@ -306,10 +314,12 @@ async fn backend_failure_does_not_crash_server() {
     let (status, json) = post_v1(state, body).await;
     assert_eq!(status, axum::http::StatusCode::OK);
     assert_eq!(json["status"], "error");
-    assert!(json["message"]
-        .as_str()
-        .unwrap()
-        .contains("Unable to connect to target"));
+    assert!(
+        json["message"]
+            .as_str()
+            .unwrap()
+            .contains("Unable to connect to target")
+    );
 }
 
 #[tokio::test]

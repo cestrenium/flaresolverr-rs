@@ -3,10 +3,10 @@
 
 use std::time::Duration;
 
-use crate::api::{ok_response, Request, Response, Solution};
+use crate::AppState;
+use crate::api::{Request, Response, Solution, ok_response};
 use crate::backend::{FetchResult, SolveOptions, SolveResult};
 use crate::error::ApiError;
-use crate::AppState;
 
 /// Handle a validated request, producing a success response or an `ApiError`.
 pub async fn handle_command(req: &Request, state: &AppState) -> Result<Response, ApiError> {
@@ -319,9 +319,10 @@ mod tests {
         let state = mock_state(Err(BackendError::NotChallenged));
         let req = req("request.get", "https://example.com/");
         let err = handle_command(&req, &state).await.unwrap_err();
-        assert!(err
-            .message()
-            .contains("did not present a Cloudflare challenge"));
+        assert!(
+            err.message()
+                .contains("did not present a Cloudflare challenge")
+        );
     }
 
     #[tokio::test]

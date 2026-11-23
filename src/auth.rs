@@ -11,7 +11,9 @@ use axum::response::Response;
 
 /// Extract the expected token from the environment at startup.
 pub fn expected_token() -> Option<String> {
-    std::env::var("FLARESOLVERR_AUTH_TOKEN").ok().filter(|s| !s.is_empty())
+    std::env::var("FLARESOLVERR_AUTH_TOKEN")
+        .ok()
+        .filter(|s| !s.is_empty())
 }
 
 /// Middleware: check Bearer token if `FLARESOLVERR_AUTH_TOKEN` is set.
@@ -31,10 +33,10 @@ pub async fn bearer_auth(req: Request, next: Next) -> Response {
         .and_then(|v| v.to_str().ok())
         .unwrap_or("");
 
-    if let Some(provided) = auth_header.strip_prefix("Bearer ") {
-        if provided == expected {
-            return next.run(req).await;
-        }
+    if let Some(provided) = auth_header.strip_prefix("Bearer ")
+        && provided == expected
+    {
+        return next.run(req).await;
     }
 
     // Auth failed.

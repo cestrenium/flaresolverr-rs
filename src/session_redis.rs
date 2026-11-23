@@ -16,7 +16,6 @@ use crate::api::{Cookie, MAX_SESSIONS};
 use crate::error::ApiError;
 
 const SESSION_KEY_PREFIX: &str = "session:";
-const DEFAULT_TTL_SECONDS: u64 = 30 * 60; // 30 minutes
 
 /// Serializable session for Redis storage.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -89,16 +88,19 @@ impl RedisSessionRegistry {
                 .map_err(|e| ApiError::Internal(format!("Redis response parse: {e}")))?
         };
         // Upstash returns [{result: ...}] for pipeline
-        if let Some(arr) = json.as_array() {
-            if let Some(first) = arr.first() {
-                if let Some(err) = first.get("error") {
-                    return Err(ApiError::Internal(format!(
-                        "Redis error: {}",
-                        err.as_str().unwrap_or("unknown")
-                    )));
-                }
-                return Ok(first.get("result").cloned().unwrap_or(serde_json::Value::Null));
+        if let Some(arr) = json.as_array()
+            && let Some(first) = arr.first()
+        {
+            if let Some(err) = first.get("error") {
+                return Err(ApiError::Internal(format!(
+                    "Redis error: {}",
+                    err.as_str().unwrap_or("unknown")
+                )));
             }
+            return Ok(first
+                .get("result")
+                .cloned()
+                .unwrap_or(serde_json::Value::Null));
         }
         // Single command response (non-pipeline)
         if let Some(err) = json.get("error") {
@@ -107,7 +109,10 @@ impl RedisSessionRegistry {
                 err.as_str().unwrap_or("unknown")
             )));
         }
-        Ok(json.get("result").cloned().unwrap_or(serde_json::Value::Null))
+        Ok(json
+            .get("result")
+            .cloned()
+            .unwrap_or(serde_json::Value::Null))
     }
 
     /// Count active sessions (for MAX_SESSIONS check).
@@ -172,10 +177,10 @@ impl RedisSessionRegistry {
         let mut ids = Vec::new();
         if let Some(arr) = result.as_array() {
             for val in arr {
-                if let Some(s) = val.as_str() {
-                    if let Some(id) = s.strip_prefix(SESSION_KEY_PREFIX) {
-                        ids.push(id.to_string());
-                    }
+                if let Some(s) = val.as_str()
+                    && let Some(id) = s.strip_prefix(SESSION_KEY_PREFIX)
+                {
+                    ids.push(id.to_string());
                 }
             }
         }
@@ -217,14 +222,8 @@ impl RedisSessionRegistry {
         let json = serde_json::to_string(&session)
             .map_err(|e| ApiError::Internal(format!("session serialize: {e}")))?;
         let ttl_secs = self.default_ttl.as_secs();
-        self.execute(&[
-            "SET",
-            &Self::key(id),
-            &json,
-            "EX",
-            &ttl_secs.to_string(),
-        ])
-        .await?;
+        self.execute(&["SET", &Self::key(id), &json, "EX", &ttl_secs.to_string()])
+            .await?;
         Ok(())
     }
 }

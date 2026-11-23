@@ -5,9 +5,9 @@
 //! body (matching FlareSolverr client expectations). Only content-type/method
 //! mismatches use non-200 status codes.
 
+use axum::Json;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
-use axum::Json;
 use serde_json::json;
 
 use crate::api::ErrorResponse;

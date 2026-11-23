@@ -17,7 +17,7 @@ use flaresolverr_rs::{AppState, VERSION};
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     let cli = Cli::parse();
-    let config = Config::from_cli(&cli);
+    let mut config = Config::from_cli(&cli);
 
     // Logging.
     let filter =
@@ -27,6 +27,20 @@ async fn main() -> anyhow::Result<()> {
     tracing::info!(version = VERSION, "flaresolverr-rs starting");
     tracing::info!(profile = %config.profile, "loading cfsolve fingerprint profile");
     tracing::info!(data_dir = %config.data_dir.display(), "session persistence directory");
+
+    // Resolve proxy: if --proxy ss://..., start a local SOCKS5 proxy
+    // that forwards through the shadowsocks server.
+    let resolved_proxy = flaresolverr_rs::shadowsocks_proxy::resolve_proxy(&config.proxy)
+        .await
+        .map_err(|e| anyhow::anyhow!("failed to start shadowsocks proxy: {e}"))?;
+    if resolved_proxy != config.proxy {
+        tracing::info!(
+            original = ?config.proxy,
+            resolved = ?resolved_proxy,
+            "shadowsocks proxy resolved to local SOCKS5"
+        );
+        config.proxy = resolved_proxy;
+    }
 
     // Load the cfsolve backend once (blocking file IO + BoringSSL init).
     let solver = CfsolveSolver::new(&config.profile)

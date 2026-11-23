@@ -17,15 +17,15 @@ use axum::response::Response;
 use axum::{Json, Router};
 use serde_json::Value;
 use tower::ServiceBuilder;
-use vercel_runtime::axum::VercelLayer;
 use vercel_runtime::Error;
+use vercel_runtime::axum::VercelLayer;
 
-use flaresolverr_rs::api::{ok_response, Request as FsRequest, Solution, DEFAULT_SESSION_TTL_MINUTES};
-use flaresolverr_rs::backend::{extract_user_agent_from_json, CfsolveSolver, SolveOptions, Solver};
+use flaresolverr_rs::VERSION;
+use flaresolverr_rs::api::{DEFAULT_SESSION_TTL_MINUTES, Request as FsRequest, ok_response};
+use flaresolverr_rs::backend::{CfsolveSolver, SolveOptions, Solver, extract_user_agent_from_json};
 use flaresolverr_rs::config::Config;
 use flaresolverr_rs::error::{ApiError, ms_now};
 use flaresolverr_rs::session_redis::RedisSessionRegistry;
-use flaresolverr_rs::VERSION;
 
 const PROFILE_JSON: &str = include_str!("../cfsolve/profiles/safari-26-ios.json");
 const ANSWERS_JSON: &str = include_str!("../cfsolve/profiles/safari-26-ios/answers.json");
@@ -242,39 +242,40 @@ async fn handle_request(
             .solver
             .fetch_with_cookies(&req.url, &existing_cookies, &ua, &options)
             .await;
-        if let Ok(result) = fetch_result {
-            if result.status != 403 && result.status != 429 && result.status != 503 {
-                let solution = serde_json::json!({
-                    "url": result.url,
-                    "status": result.status,
-                    "response": result.html,
-                    "cookies": existing_cookies,
-                    "userAgent": ua,
-                });
-                let resp = ok_response(
-                    "Challenge solved successfully",
-                    start_ms,
-                    Some(serde_json::from_value(solution).unwrap()),
-                    None,
-                );
-                return Ok(serde_json::to_value(resp).unwrap());
-            }
+        if let Ok(result) = fetch_result
+            && result.status != 403
+            && result.status != 429
+            && result.status != 503
+        {
+            let solution = serde_json::json!({
+                "url": result.url,
+                "status": result.status,
+                "response": result.html,
+                "cookies": existing_cookies,
+                "userAgent": ua,
+            });
+            let resp = ok_response(
+                "Challenge solved successfully",
+                start_ms,
+                Some(serde_json::from_value(solution).unwrap()),
+                None,
+            );
+            return Ok(serde_json::to_value(resp).unwrap());
         }
     }
 
     let timeout_ms = req.effective_timeout_ms();
     let solve = state.solver.solve_url(&req.url, &options);
-    let result =
-        match tokio::time::timeout(Duration::from_millis(timeout_ms as u64), solve).await {
-            Ok(inner) => inner.map_err(ApiError::Backend),
-            Err(_) => return Err(ApiError::Timeout),
-        };
+    let result = match tokio::time::timeout(Duration::from_millis(timeout_ms as u64), solve).await {
+        Ok(inner) => inner.map_err(ApiError::Backend),
+        Err(_) => return Err(ApiError::Timeout),
+    };
 
     let result = result?;
-    if let Some(sid) = &req.session {
-        if let Some(redis) = &state.redis {
-            redis.store_cookies(sid, result.cookies.clone()).await?;
-        }
+    if let Some(sid) = &req.session
+        && let Some(redis) = &state.redis
+    {
+        redis.store_cookies(sid, result.cookies.clone()).await?;
     }
 
     let solution = serde_json::json!({

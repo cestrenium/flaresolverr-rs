@@ -28,13 +28,13 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use flaresolverr_rs::AppState;
 use flaresolverr_rs::api::DEFAULT_SESSION_TTL_MINUTES;
 use flaresolverr_rs::backend::CfsolveSolver;
 use flaresolverr_rs::config::Config;
 use flaresolverr_rs::error::ms_now;
 use flaresolverr_rs::server;
 use flaresolverr_rs::session::SessionRegistry;
-use flaresolverr_rs::AppState;
 use tower::ServiceExt; // for Router::oneshot
 
 const TARGET: &str = "https://nopecha.com/captcha/cloudflare";

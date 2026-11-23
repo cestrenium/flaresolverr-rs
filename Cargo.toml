@@ -1,6 +1,6 @@
 [package]
 name = "flaresolverr-rs"
-version = "0.1.8"
+version = "0.1.9"
 edition = "2024"
 description = "FlareSolverr-compatible API server backed by cfsolve (no real browser)"
 license = "MIT"
@@ -62,6 +62,10 @@ async-trait = "0.1"
 
 # Vercel serverless runtime (v2 with axum support)
 vercel_runtime = { version = "2.4", features = ["axum"] }
+
+# Shadowsocks proxy support (for --proxy ss:// URLs)
+shadowsocks = "1.25"
+shadowsocks-service = { version = "1.25", features = ["local"] }
 
 # ---------------------------------------------------------------------------
 # cfsolve patches (MANDATORY). The vendored wreq / btls-sys / http2 add

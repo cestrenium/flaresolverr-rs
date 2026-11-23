@@ -9,7 +9,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 
 use crate::api::Cookie;
-use crate::error::{from_cfsolve_error, BackendError};
+use crate::error::{BackendError, from_cfsolve_error};
 
 /// Per-solve options passed to the backend.
 #[derive(Debug, Clone, Default)]
@@ -188,7 +188,7 @@ impl Solver for CfsolveSolver {
         user_agent: &str,
         options: &SolveOptions,
     ) -> Result<FetchResult, BackendError> {
-        use wreq::header::{HeaderMap, HeaderValue, COOKIE, USER_AGENT};
+        use wreq::header::{COOKIE, HeaderMap, HeaderValue, USER_AGENT};
 
         let mut builder = wreq::Client::builder()
             .redirect(wreq::redirect::Policy::limited(10))

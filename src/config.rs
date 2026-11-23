@@ -27,10 +27,10 @@ pub struct Config {
 /// Resolve the default data directory using XDG conventions:
 /// `$XDG_CACHE_HOME/flaresolverr-rs` or `~/.cache/flaresolverr-rs`.
 fn default_data_dir() -> PathBuf {
-    if let Ok(xdg) = std::env::var("XDG_CACHE_HOME") {
-        if !xdg.is_empty() {
-            return PathBuf::from(xdg).join("flaresolverr-rs");
-        }
+    if let Ok(xdg) = std::env::var("XDG_CACHE_HOME")
+        && !xdg.is_empty()
+    {
+        return PathBuf::from(xdg).join("flaresolverr-rs");
     }
     let home = std::env::var("HOME").unwrap_or_else(|_| ".".to_string());
     PathBuf::from(home).join(".cache").join("flaresolverr-rs")
@@ -154,17 +154,19 @@ mod tests {
     #[test]
     fn default_profile_uses_xdg_config() {
         // When XDG_CONFIG_HOME is set, the profile should use it.
-        std::env::set_var("XDG_CONFIG_HOME", "/tmp/test-xdg-config");
+        // SAFETY: tests are single-threaded; no other code reads this env var concurrently.
+        unsafe { std::env::set_var("XDG_CONFIG_HOME", "/tmp/test-xdg-config") };
         let p = default_profile_path();
         assert_eq!(p, "/tmp/test-xdg-config/flaresolverr-rs/profile.json");
-        std::env::remove_var("XDG_CONFIG_HOME");
+        unsafe { std::env::remove_var("XDG_CONFIG_HOME") };
     }
 
     #[test]
     fn default_data_dir_uses_xdg_cache() {
-        std::env::set_var("XDG_CACHE_HOME", "/tmp/test-xdg-cache");
+        // SAFETY: tests are single-threaded; no other code reads this env var concurrently.
+        unsafe { std::env::set_var("XDG_CACHE_HOME", "/tmp/test-xdg-cache") };
         let d = default_data_dir();
         assert_eq!(d, PathBuf::from("/tmp/test-xdg-cache/flaresolverr-rs"));
-        std::env::remove_var("XDG_CACHE_HOME");
+        unsafe { std::env::remove_var("XDG_CACHE_HOME") };
     }
 }

@@ -294,10 +294,10 @@ impl Request {
         }
 
         // session id (when supplied)
-        if let Some(id) = &self.session {
-            if !id.is_empty() {
-                validate_session_id(id)?;
-            }
+        if let Some(id) = &self.session
+            && !id.is_empty()
+        {
+            validate_session_id(id)?;
         }
 
         Ok(())

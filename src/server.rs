@@ -8,10 +8,10 @@ use axum::{Json, Router};
 use tower_http::cors::CorsLayer;
 use tower_http::trace::TraceLayer;
 
+use crate::AppState;
 use crate::api::{HealthResponse, Request, ServiceInfo};
 use crate::dispatch::handle_command;
-use crate::error::{ms_now, ApiError};
-use crate::AppState;
+use crate::error::{ApiError, ms_now};
 
 /// Maximum request body size (1 MiB), matching FlareSolverr.
 const MAX_BODY: usize = 1 << 20;
