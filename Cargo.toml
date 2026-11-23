@@ -35,10 +35,11 @@ live-test = []
 
 [dependencies]
 # cfsolve is the challenge-solving backend (no real browser).
-# Path dependency to a sibling checkout of cfsolve (see README / BACKEND.md).
+# The source is committed in the cfsolve/ directory (with the deobfuscate
+# export patch applied) so Vercel can build without external clones.
 # `default-features = false` is mandatory: the default `internals` feature
 # pulls in the capture-proxy/analysis toolchain we do not need.
-cfsolve = { path = "../cfsolve", default-features = false }
+cfsolve = { path = "cfsolve", default-features = false }
 
 # wreq HTTP client — used for the cookie-replay fast path (plain HTTP fetch
 # with stored cf_clearance cookies). The [patch.crates-io] below ensures the

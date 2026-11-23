@@ -1,6 +1,5 @@
 {
   "buildCommand": "none",
-  "installCommand": "./scripts/vercel-install.sh",
   "functions": {
     "api/v1.rs": {
       "runtime": "vercel-rust@4.0.9",
