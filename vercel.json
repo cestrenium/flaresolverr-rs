@@ -1,3 +1,8 @@
 {
-  "$schema": "https://openapi.vercel.sh/vercel.json"
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "installCommand": "dnf install -y cmake clang clang-devel llvm-devel",
+  "buildCommand": "export LIBCLANG_PATH=$(llvm-config --libdir) && cargo build --release --bin handler",
+  "rewrites": [
+    { "source": "/(.*)", "destination": "/api/handler" }
+  ]
 }

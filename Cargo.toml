@@ -64,10 +64,9 @@ dashmap = "6"
 # Async trait support for the dyn-safe Solver abstraction
 async-trait = "0.1"
 
-# URL parsing (re-used type from cfsolve's dependency tree)
-url = "2"
-
 # Vercel serverless runtime (v2 with axum support)
+vercel_runtime = { version = "2.4", features = ["axum"] }
+http-body-util = "0.1"
 
 # ---------------------------------------------------------------------------
 # cfsolve patches (MANDATORY). The vendored wreq / btls-sys / http2 add
