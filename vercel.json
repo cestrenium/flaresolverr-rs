@@ -1,5 +1,8 @@
 {
-  "buildCommand": "none",
+  "installCommand": "dnf install -y cmake clang clang-devel llvm-devel && cargo fetch",
+  "buildEnv": {
+    "LIBCLANG_PATH": "/usr/lib64/llvm"
+  },
   "functions": {
     "api/v1.rs": {
       "runtime": "vercel-rust@4.0.9",
