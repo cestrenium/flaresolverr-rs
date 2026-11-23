@@ -82,8 +82,8 @@ pub trait Solver: Send + Sync {
 
 /// Production backend backed by `cfsolve::Browser`.
 pub struct CfsolveSolver {
-    browser: Arc<cfsolve::Browser>,
-    user_agent: String,
+    pub browser: Arc<cfsolve::Browser>,
+    pub user_agent: String,
 }
 
 impl CfsolveSolver {

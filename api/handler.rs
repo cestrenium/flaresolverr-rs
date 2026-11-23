@@ -15,13 +15,12 @@ use axum::extract::State;
 use axum::http::HeaderMap;
 use axum::response::Response;
 use axum::{Json, Router};
-use http_body_util::BodyExt;
 use serde_json::Value;
 use tower::ServiceBuilder;
 use vercel_runtime::axum::VercelLayer;
 use vercel_runtime::Error;
 
-use flaresolverr_rs::api::{ok_response, Request as FsRequest, DEFAULT_SESSION_TTL_MINUTES};
+use flaresolverr_rs::api::{ok_response, Request as FsRequest, Solution, DEFAULT_SESSION_TTL_MINUTES};
 use flaresolverr_rs::backend::{extract_user_agent_from_json, CfsolveSolver, SolveOptions, Solver};
 use flaresolverr_rs::config::Config;
 use flaresolverr_rs::error::{ApiError, ms_now};

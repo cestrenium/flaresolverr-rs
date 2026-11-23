@@ -81,7 +81,7 @@ pub struct ErrorResponse {
 }
 
 /// The solved page details.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Solution {
     pub url: String,
     pub status: i32,

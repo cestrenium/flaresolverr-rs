@@ -75,14 +75,19 @@ impl RedisSessionRegistry {
         let resp = client
             .post(&url)
             .header("Authorization", format!("Bearer {}", self.rest_token))
-            .json(&body)
+            .header("Content-Type", "application/json")
+            .body(serde_json::to_string(&body).unwrap_or_default())
             .send()
             .await
             .map_err(|e| ApiError::Internal(format!("Redis request: {e}")))?;
-        let json: serde_json::Value = resp
-            .json()
-            .await
-            .map_err(|e| ApiError::Internal(format!("Redis response parse: {e}")))?;
+        let json: serde_json::Value = {
+            let text = resp
+                .text()
+                .await
+                .map_err(|e| ApiError::Internal(format!("Redis response read: {e}")))?;
+            serde_json::from_str(&text)
+                .map_err(|e| ApiError::Internal(format!("Redis response parse: {e}")))?
+        };
         // Upstash returns [{result: ...}] for pipeline
         if let Some(arr) = json.as_array() {
             if let Some(first) = arr.first() {
