@@ -5,11 +5,7 @@ edition = "2024"
 description = "FlareSolverr-compatible API server backed by cfsolve (no real browser)"
 license = "MIT"
 repository = "https://github.com/cestrenium/flaresolverr-rs"
-default-run = "flaresolverr-rs"
-
-[[bin]]
-name = "flaresolverr-rs"
-path = "src/main.rs"
+default-run = "handler"
 
 [[bin]]
 name = "handler"
