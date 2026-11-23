@@ -3,6 +3,6 @@
   "installCommand": "dnf install -y cmake clang clang-devel llvm-devel",
   "buildCommand": "export LIBCLANG_PATH=$(llvm-config --libdir 2>/dev/null || echo /usr/lib64/llvm) && cargo build --release",
   "rewrites": [
-    { "source": "/(.*)", "destination": "/api/handler" }
+    { "source": "/(.*)", "destination": "/api/main" }
   ]
 }
