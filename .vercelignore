@@ -5,3 +5,4 @@ download/
 skills/
 upload/
 scripts/auth_gh.py
+.vercel/
