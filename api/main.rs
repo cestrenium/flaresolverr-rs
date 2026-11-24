@@ -272,20 +272,18 @@ async fn handle_request(
     }
 
     let timeout_ms = req.effective_timeout_ms();
-    tracing::info!(timeout_ms, "starting cfsolve solve");
     let solve = state.solver.solve_url(&req.url, &options);
     let result = match tokio::time::timeout(Duration::from_millis(timeout_ms as u64), solve).await {
-        Ok(inner) => {
-            tracing::info!("cfsolve solve completed");
-            inner.map_err(|e| {
-                tracing::error!(error = %e, "cfsolve solve failed");
-                ApiError::Backend(e)
-            })
-        }
-        Err(_) => {
-            tracing::error!("cfsolve solve timed out");
-            return Err(ApiError::Timeout);
-        }
+        Ok(inner) => inner.map_err(|e| {
+            // Include diagnostic info in the error message since Vercel Hobby
+            // plan doesn't retain runtime logs.
+            let proxy_used = options.proxy.as_deref().unwrap_or("none");
+            ApiError::Backend(flaresolverr_rs::error::BackendError::Network(format!(
+                "cfsolve error: {e:#} | proxy: {proxy_used} | url: {}",
+                req.url
+            )))
+        }),
+        Err(_) => return Err(ApiError::Timeout),
     };
 
     let result = result?;
