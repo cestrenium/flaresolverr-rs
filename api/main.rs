@@ -341,9 +341,31 @@ fn json_response(json: Value) -> Response {
 
 #[tokio::main]
 async fn main() -> Result<(), Error> {
+    // Initialize the tracing subscriber so tracing::info!/error! calls
+    // actually emit to stderr (Vercel captures stderr as runtime logs).
+    // Without this, all tracing macros are no-ops — vercel_runtime does
+    // not install a subscriber for you, so every log line is silently
+    // dropped and the Vercel dashboard shows nothing.
+    use tracing_subscriber::EnvFilter;
+    tracing_subscriber::fmt()
+        .with_env_filter(
+            EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info")),
+        )
+        .with_writer(std::io::stderr)
+        .init();
+
     let solver = build_solver();
     let redis = build_redis();
-    let mut config = Config::default();
+    // Read PROXY from the environment. Config::default() hardcodes
+    // `proxy: None` and never consults env vars — unlike the clap-based
+    // CLI in src/main.rs, which reads `PROXY` via #[arg(env = "PROXY")].
+    // Without this, a `PROXY=ss://...` set in Vercel is invisible to the
+    // serverless handler, requests egress directly from Vercel's network,
+    // and cfsolve fails with a network error.
+    let mut config = Config {
+        proxy: std::env::var("PROXY").ok().filter(|s| !s.is_empty()),
+        ..Config::default()
+    };
 
     // Resolve proxy: if PROXY is set to ss://..., start a local SOCKS5 proxy
     // that forwards through the shadowsocks server.

@@ -32,7 +32,7 @@ pub enum BackendError {
 impl std::fmt::Display for BackendError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Network(_) => write!(f, "Unable to connect to target"),
+            Self::Network(detail) => write!(f, "Unable to connect to target — {detail}"),
             Self::Blocked(s) => {
                 write!(
                     f,
