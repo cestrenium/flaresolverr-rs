@@ -226,7 +226,7 @@ async fn handle_request(
         (state.config.proxy.clone(), Vec::new())
     };
 
-    let options = SolveOptions { proxy };
+    let options = SolveOptions { proxy: proxy.clone() };
     let ua = state
         .solver
         .user_agent()
@@ -236,6 +236,13 @@ async fn handle_request(
     let has_clearance = existing_cookies
         .iter()
         .any(|c| c.name == "cf_clearance" && !c.value.is_empty());
+
+    tracing::info!(
+        url = %req.url,
+        proxy = ?proxy,
+        has_clearance,
+        "request.get dispatching"
+    );
 
     if has_clearance {
         let fetch_result = state
@@ -265,10 +272,20 @@ async fn handle_request(
     }
 
     let timeout_ms = req.effective_timeout_ms();
+    tracing::info!(timeout_ms, "starting cfsolve solve");
     let solve = state.solver.solve_url(&req.url, &options);
     let result = match tokio::time::timeout(Duration::from_millis(timeout_ms as u64), solve).await {
-        Ok(inner) => inner.map_err(ApiError::Backend),
-        Err(_) => return Err(ApiError::Timeout),
+        Ok(inner) => {
+            tracing::info!("cfsolve solve completed");
+            inner.map_err(|e| {
+                tracing::error!(error = %e, "cfsolve solve failed");
+                ApiError::Backend(e)
+            })
+        }
+        Err(_) => {
+            tracing::error!("cfsolve solve timed out");
+            return Err(ApiError::Timeout);
+        }
     };
 
     let result = result?;
