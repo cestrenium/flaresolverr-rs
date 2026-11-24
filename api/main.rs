@@ -341,6 +341,17 @@ fn json_response(json: Value) -> Response {
 
 #[tokio::main]
 async fn main() -> Result<(), Error> {
+    // Force the timezone to UTC. The Vercel serverless runtime (AWS Lambda)
+    // has no /etc/localtime or /usr/share/zoneinfo, so iana_time_zone::get_timezone()
+    // fails with "No such file or directory". Setting TZ=UTC makes the iana-time-zone
+    // crate return "UTC" and makes libc's tzset() (used by chrono::Local) use UTC
+    // without needing the zoneinfo database. This must run before any challenge
+    // solving, which reads the host timezone in cfsolve's date_parsing_offsets probe.
+    // SAFETY: this runs at the very start of main(), before any threads are spawned.
+    if std::env::var("TZ").is_err() {
+        unsafe { std::env::set_var("TZ", "UTC") };
+    }
+
     // Initialize the tracing subscriber so tracing::info!/error! calls
     // actually emit to stderr (Vercel captures stderr as runtime logs).
     // Without this, all tracing macros are no-ops — vercel_runtime does
