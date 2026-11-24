@@ -328,7 +328,23 @@ fn json_response(json: Value) -> Response {
 async fn main() -> Result<(), Error> {
     let solver = build_solver();
     let redis = build_redis();
-    let config = Config::default();
+    let mut config = Config::default();
+
+    // Resolve proxy: if PROXY is set to ss://..., start a local SOCKS5 proxy
+    // that forwards through the shadowsocks server.
+    let resolved_proxy = flaresolverr_rs::shadowsocks_proxy::resolve_proxy(&config.proxy)
+        .await
+        .map_err(|e| {
+            vercel_runtime::Error::from(format!("failed to start shadowsocks proxy: {e}"))
+        })?;
+    if resolved_proxy != config.proxy {
+        tracing::info!(
+            original = ?config.proxy,
+            resolved = ?resolved_proxy,
+            "shadowsocks proxy resolved to local SOCKS5"
+        );
+        config.proxy = resolved_proxy;
+    }
 
     let state = HandlerState {
         solver,
