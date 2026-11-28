@@ -7,6 +7,7 @@
 //! The cfsolve profile is embedded at compile time; sessions are stored in
 //! Upstash Redis via REST API.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -16,6 +17,7 @@ use axum::http::HeaderMap;
 use axum::response::Response;
 use axum::{Json, Router};
 use serde_json::Value;
+use tokio::sync::Mutex;
 use tower::ServiceBuilder;
 use vercel_runtime::Error;
 use vercel_runtime::axum::VercelLayer;
@@ -51,6 +53,26 @@ struct HandlerState {
     solver: Arc<dyn Solver>,
     redis: Option<Arc<RedisSessionRegistry>>,
     config: Config,
+    /// Per-host solve locks. Concurrent requests to a host that starts
+    /// challenging wait for a single solve instead of each running their own.
+    /// Borrowed from parasol and byeflare's coalescing pattern.
+    solving: Arc<Mutex<HashMap<String, Arc<Mutex<()>>>>>,
+}
+
+/// Hands memory freed by a solve back to the OS. A solve allocates ~100 MB
+/// that glibc would otherwise keep mapped for reuse, so an idle function
+/// stays at peak memory after its first solve. Borrowed from parasol.
+fn release_memory() {
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    {
+        unsafe extern "C" {
+            fn malloc_trim(pad: usize) -> i32;
+        }
+        // SAFETY: malloc_trim only releases free heap memory; it is thread-safe.
+        unsafe {
+            malloc_trim(0);
+        }
+    }
 }
 
 fn check_auth(headers: &HeaderMap) -> bool {
@@ -272,19 +294,70 @@ async fn handle_request(
     }
 
     let timeout_ms = req.effective_timeout_ms();
+
+    // Per-host solve coalescing: acquire the host lock so concurrent requests
+    // to the same host wait for one solve instead of each running their own.
+    // After acquiring, re-check the cookie-replay fast path — another request
+    // may have already solved this host while we waited for the lock.
+    let host = req
+        .url
+        .splitn(4, '/')
+        .nth(2)
+        .unwrap_or_default()
+        .to_owned();
+    let host_lock = {
+        let mut map = state.solving.lock().await;
+        Arc::clone(map.entry(host.clone()).or_default())
+    };
+    let _guard = host_lock.lock().await;
+
+    // Double-check: another request may have solved this host while we waited.
+    if has_clearance {
+        let fetch_result = state
+            .solver
+            .fetch_with_cookies(&req.url, &existing_cookies, &ua, &options)
+            .await;
+        if let Ok(result) = fetch_result
+            && result.status != 403
+            && result.status != 429
+            && result.status != 503
+        {
+            let solution = serde_json::json!({
+                "url": result.url,
+                "status": result.status,
+                "response": result.html,
+                "cookies": existing_cookies,
+                "userAgent": ua,
+            });
+            let resp = ok_response(
+                "Challenge solved successfully",
+                start_ms,
+                Some(serde_json::from_value(solution).unwrap()),
+                None,
+            );
+            return Ok(serde_json::to_value(resp).unwrap());
+        }
+    }
+
+    tracing::info!(url = %req.url, host = %host, "solving challenge");
     let solve = state.solver.solve_url(&req.url, &options);
     let result = match tokio::time::timeout(Duration::from_millis(timeout_ms as u64), solve).await {
         Ok(inner) => inner.map_err(|e| {
-            // Include diagnostic info in the error message since Vercel Hobby
-            // plan doesn't retain runtime logs.
+            release_memory();
             let proxy_used = options.proxy.as_deref().unwrap_or("none");
             ApiError::Backend(flaresolverr_rs::error::BackendError::Network(format!(
                 "cfsolve error: {e:#} | proxy: {proxy_used} | url: {}",
                 req.url
             )))
         }),
-        Err(_) => return Err(ApiError::Timeout),
+        Err(_) => {
+            release_memory();
+            return Err(ApiError::Timeout);
+        }
     };
+
+    // Return freed heap to the OS after each solve.
+    release_memory();
 
     let result = result?;
     if let Some(sid) = &req.session
@@ -394,10 +467,19 @@ async fn main() -> Result<(), Error> {
         config.proxy = resolved_proxy;
     }
 
+    // Set MALLOC_ARENA_MAX=1 to reduce glibc memory fragmentation. Each solve
+    // allocates ~100 MB; without this, glibc creates one arena per thread and
+    // keeps the memory mapped. Borrowed from parasol.
+    // SAFETY: single-threaded at this point; the Tokio runtime is built afterwards.
+    if std::env::var("MALLOC_ARENA_MAX").is_err() {
+        unsafe { std::env::set_var("MALLOC_ARENA_MAX", "1") };
+    }
+
     let state = HandlerState {
         solver,
         redis,
         config,
+        solving: Arc::new(Mutex::new(HashMap::new())),
     };
 
     let router = Router::new()
