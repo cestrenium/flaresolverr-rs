@@ -183,8 +183,9 @@ async fn handle_command(req: &FsRequest, state: &HandlerState) -> Result<Value, 
                 .as_ref()
                 .ok_or(ApiError::Internal("Redis not configured".into()))?;
             // Per-session proxy: request.proxy takes precedence, else server default.
+            // An empty proxy.url disables the proxy for this session.
             let proxy = if let Some(req_proxy) = &req.proxy {
-                Some(req_proxy.to_url())
+                req_proxy.to_proxy_url()
             } else {
                 state.config.proxy.clone()
             };
@@ -254,8 +255,9 @@ async fn handle_request(
     };
 
     // Per-request proxy overrides everything (FlareSolverr behavior).
+    // An empty proxy.url disables the proxy for this request.
     if let Some(req_proxy) = &req.proxy {
-        proxy = Some(req_proxy.to_url());
+        proxy = req_proxy.to_proxy_url();
     }
 
     let options = SolveOptions { proxy: proxy.clone() };

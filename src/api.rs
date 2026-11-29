@@ -60,22 +60,26 @@ pub struct ProxyConfig {
 }
 
 impl ProxyConfig {
-    /// Resolve the proxy into a single URL string suitable for cfsolve/wreq.
+    /// Resolve the proxy into a URL string suitable for cfsolve/wreq.
+    /// Returns `None` if the URL is empty, which disables the proxy for
+    /// this request (overriding the server's default PROXY).
     /// If username/password are provided, they are embedded in the URL:
     /// `http://user:pass@host:port`
-    pub fn to_url(&self) -> String {
+    pub fn to_proxy_url(&self) -> Option<String> {
+        if self.url.is_empty() {
+            return None;
+        }
         match (&self.username, &self.password) {
             (Some(user), Some(pass)) => {
-                // Insert credentials into the URL
                 if let Some(scheme_end) = self.url.find("://") {
                     let scheme = &self.url[..scheme_end + 3];
                     let rest = &self.url[scheme_end + 3..];
-                    format!("{scheme}{user}:{pass}@{rest}")
+                    Some(format!("{scheme}{user}:{pass}@{rest}"))
                 } else {
-                    self.url.clone()
+                    Some(self.url.clone())
                 }
             }
-            _ => self.url.clone(),
+            _ => Some(self.url.clone()),
         }
     }
 }
