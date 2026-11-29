@@ -43,9 +43,10 @@ async fn handle_request(
     state: &AppState,
     start_ms: i64,
 ) -> Result<Response, ApiError> {
-    // Resolve the proxy: session proxy (if session) takes precedence, else the
-    // server default.
-    let (proxy, existing_cookies) = if let Some(sid) = &req.session {
+    // Resolve the proxy: per-request proxy takes precedence, then session
+    // proxy, then the server default. Matches FlareSolverr's precedence:
+    // request.proxy > session.proxy > server PROXY_URL.
+    let (mut proxy, existing_cookies) = if let Some(sid) = &req.session {
         match state.sessions.get(sid) {
             Ok(entry) => (entry.proxy.clone(), entry.cookies.clone()),
             Err(_) => return Err(ApiError::SessionNotFound),
@@ -53,6 +54,11 @@ async fn handle_request(
     } else {
         (state.config.proxy.clone(), Vec::new())
     };
+
+    // Per-request proxy overrides everything (FlareSolverr behavior).
+    if let Some(req_proxy) = &req.proxy {
+        proxy = Some(req_proxy.to_url());
+    }
 
     let options = SolveOptions { proxy };
     let ua = state
@@ -85,10 +91,24 @@ async fn handle_request(
                         "cookie-replay succeeded (status {}); returning without re-solving",
                         status
                     );
+
+                    // waitInSeconds on the cookie-replay fast path too.
+                    if let Some(secs) = req.wait_in_seconds {
+                        if secs > 0 && secs <= 60 {
+                            tokio::time::sleep(Duration::from_secs(secs)).await;
+                        }
+                    }
+
+                    let response = if req.return_only_cookies {
+                        String::new()
+                    } else {
+                        html
+                    };
+
                     let solution = Solution {
                         url,
                         status,
-                        response: html,
+                        response,
                         cookies: existing_cookies.clone(),
                         user_agent: ua,
                         turnstile_token: None,
@@ -133,10 +153,26 @@ async fn handle_request(
         state.sessions.store_cookies(sid, cookies.clone());
     }
 
+    // waitInSeconds: wait after solving before returning, to allow dynamic
+    // content to load. (cfsolve fetches the final page, so this is a simple
+    // sleep — no browser is involved.)
+    if let Some(secs) = req.wait_in_seconds {
+        if secs > 0 && secs <= 60 {
+            tokio::time::sleep(Duration::from_secs(secs)).await;
+        }
+    }
+
+    // returnOnlyCookies: strip the response body, leaving only cookies.
+    let response = if req.return_only_cookies {
+        String::new()
+    } else {
+        html
+    };
+
     let solution = Solution {
         url,
         status,
-        response: html,
+        response,
         cookies,
         user_agent,
         turnstile_token,
@@ -156,7 +192,12 @@ fn handle_session_create(
     state: &AppState,
     start_ms: i64,
 ) -> Result<Response, ApiError> {
-    let proxy = state.config.proxy.clone();
+    // Per-session proxy: request.proxy takes precedence, else server default.
+    let proxy = if let Some(req_proxy) = &req.proxy {
+        Some(req_proxy.to_url())
+    } else {
+        state.config.proxy.clone()
+    };
     let id = match state
         .sessions
         .create(req.session.clone(), req.session_ttl_minutes, proxy)
@@ -300,6 +341,12 @@ mod tests {
             post_data: String::new(),
             content_type: String::new(),
             headers: Default::default(),
+            proxy: None,
+            return_only_cookies: false,
+            wait_in_seconds: None,
+            return_screenshot: false,
+            disable_media: false,
+            tabs_till_verify: None,
         }
     }
 
@@ -347,6 +394,12 @@ mod tests {
             post_data: String::new(),
             content_type: String::new(),
             headers: Default::default(),
+            proxy: None,
+            return_only_cookies: false,
+            wait_in_seconds: None,
+            return_screenshot: false,
+            disable_media: false,
+            tabs_till_verify: None,
         };
         handle_command(&create, &state).await.unwrap();
         let list = req("sessions.list", "");
@@ -362,6 +415,12 @@ mod tests {
             post_data: String::new(),
             content_type: String::new(),
             headers: Default::default(),
+            proxy: None,
+            return_only_cookies: false,
+            wait_in_seconds: None,
+            return_screenshot: false,
+            disable_media: false,
+            tabs_till_verify: None,
         };
         let resp = handle_command(&destroy, &state).await.unwrap();
         assert_eq!(resp.status, "ok");

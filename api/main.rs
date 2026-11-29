@@ -7,6 +7,7 @@
 //! The cfsolve profile is embedded at compile time; sessions are stored in
 //! Upstash Redis via REST API.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -16,6 +17,7 @@ use axum::http::HeaderMap;
 use axum::response::Response;
 use axum::{Json, Router};
 use serde_json::Value;
+use tokio::sync::Mutex;
 use tower::ServiceBuilder;
 use vercel_runtime::Error;
 use vercel_runtime::axum::VercelLayer;
@@ -51,6 +53,26 @@ struct HandlerState {
     solver: Arc<dyn Solver>,
     redis: Option<Arc<RedisSessionRegistry>>,
     config: Config,
+    /// Per-host solve locks. Concurrent requests to a host that starts
+    /// challenging wait for a single solve instead of each running their own.
+    /// Borrowed from parasol and byeflare's coalescing pattern.
+    solving: Arc<Mutex<HashMap<String, Arc<Mutex<()>>>>>,
+}
+
+/// Hands memory freed by a solve back to the OS. A solve allocates ~100 MB
+/// that glibc would otherwise keep mapped for reuse, so an idle function
+/// stays at peak memory after its first solve. Borrowed from parasol.
+fn release_memory() {
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    {
+        unsafe extern "C" {
+            fn malloc_trim(pad: usize) -> i32;
+        }
+        // SAFETY: malloc_trim only releases free heap memory; it is thread-safe.
+        unsafe {
+            malloc_trim(0);
+        }
+    }
 }
 
 fn check_auth(headers: &HeaderMap) -> bool {
@@ -160,7 +182,12 @@ async fn handle_command(req: &FsRequest, state: &HandlerState) -> Result<Value, 
                 .redis
                 .as_ref()
                 .ok_or(ApiError::Internal("Redis not configured".into()))?;
-            let proxy = state.config.proxy.clone();
+            // Per-session proxy: request.proxy takes precedence, else server default.
+            let proxy = if let Some(req_proxy) = &req.proxy {
+                Some(req_proxy.to_url())
+            } else {
+                state.config.proxy.clone()
+            };
             let id = redis
                 .create(req.session.clone(), req.session_ttl_minutes, proxy)
                 .await?;
@@ -215,7 +242,7 @@ async fn handle_request(
 ) -> Result<Value, ApiError> {
     req.validate()?;
 
-    let (proxy, existing_cookies) = if let Some(sid) = &req.session {
+    let (mut proxy, existing_cookies) = if let Some(sid) = &req.session {
         let redis = state
             .redis
             .as_ref()
@@ -225,6 +252,11 @@ async fn handle_request(
     } else {
         (state.config.proxy.clone(), Vec::new())
     };
+
+    // Per-request proxy overrides everything (FlareSolverr behavior).
+    if let Some(req_proxy) = &req.proxy {
+        proxy = Some(req_proxy.to_url());
+    }
 
     let options = SolveOptions { proxy: proxy.clone() };
     let ua = state
@@ -254,10 +286,21 @@ async fn handle_request(
             && result.status != 429
             && result.status != 503
         {
+            // waitInSeconds on the cookie-replay fast path.
+            if let Some(secs) = req.wait_in_seconds {
+                if secs > 0 && secs <= 60 {
+                    tokio::time::sleep(Duration::from_secs(secs)).await;
+                }
+            }
+            let response = if req.return_only_cookies {
+                String::new()
+            } else {
+                result.html
+            };
             let solution = serde_json::json!({
                 "url": result.url,
                 "status": result.status,
-                "response": result.html,
+                "response": response,
                 "cookies": existing_cookies,
                 "userAgent": ua,
             });
@@ -272,21 +315,80 @@ async fn handle_request(
     }
 
     let timeout_ms = req.effective_timeout_ms();
-    tracing::info!(timeout_ms, "starting cfsolve solve");
+
+    // Per-host solve coalescing: acquire the host lock so concurrent requests
+    // to the same host wait for one solve instead of each running their own.
+    // After acquiring, re-check the cookie-replay fast path — another request
+    // may have already solved this host while we waited for the lock.
+    let host = req
+        .url
+        .splitn(4, '/')
+        .nth(2)
+        .unwrap_or_default()
+        .to_owned();
+    let host_lock = {
+        let mut map = state.solving.lock().await;
+        Arc::clone(map.entry(host.clone()).or_default())
+    };
+    let _guard = host_lock.lock().await;
+
+    // Double-check: another request may have solved this host while we waited.
+    if has_clearance {
+        let fetch_result = state
+            .solver
+            .fetch_with_cookies(&req.url, &existing_cookies, &ua, &options)
+            .await;
+        if let Ok(result) = fetch_result
+            && result.status != 403
+            && result.status != 429
+            && result.status != 503
+        {
+            if let Some(secs) = req.wait_in_seconds {
+                if secs > 0 && secs <= 60 {
+                    tokio::time::sleep(Duration::from_secs(secs)).await;
+                }
+            }
+            let response = if req.return_only_cookies {
+                String::new()
+            } else {
+                result.html
+            };
+            let solution = serde_json::json!({
+                "url": result.url,
+                "status": result.status,
+                "response": response,
+                "cookies": existing_cookies,
+                "userAgent": ua,
+            });
+            let resp = ok_response(
+                "Challenge solved successfully",
+                start_ms,
+                Some(serde_json::from_value(solution).unwrap()),
+                None,
+            );
+            return Ok(serde_json::to_value(resp).unwrap());
+        }
+    }
+
+    tracing::info!(url = %req.url, host = %host, "solving challenge");
     let solve = state.solver.solve_url(&req.url, &options);
     let result = match tokio::time::timeout(Duration::from_millis(timeout_ms as u64), solve).await {
-        Ok(inner) => {
-            tracing::info!("cfsolve solve completed");
-            inner.map_err(|e| {
-                tracing::error!(error = %e, "cfsolve solve failed");
-                ApiError::Backend(e)
-            })
-        }
+        Ok(inner) => inner.map_err(|e| {
+            release_memory();
+            let proxy_used = options.proxy.as_deref().unwrap_or("none");
+            ApiError::Backend(flaresolverr_rs::error::BackendError::Network(format!(
+                "cfsolve error: {e:#} | proxy: {proxy_used} | url: {}",
+                req.url
+            )))
+        }),
         Err(_) => {
-            tracing::error!("cfsolve solve timed out");
+            release_memory();
             return Err(ApiError::Timeout);
         }
     };
+
+    // Return freed heap to the OS after each solve.
+    release_memory();
 
     let result = result?;
     if let Some(sid) = &req.session
@@ -295,10 +397,24 @@ async fn handle_request(
         redis.store_cookies(sid, result.cookies.clone()).await?;
     }
 
+    // waitInSeconds: wait after solving before returning.
+    if let Some(secs) = req.wait_in_seconds {
+        if secs > 0 && secs <= 60 {
+            tokio::time::sleep(Duration::from_secs(secs)).await;
+        }
+    }
+
+    // returnOnlyCookies: strip the response body.
+    let response = if req.return_only_cookies {
+        String::new()
+    } else {
+        result.html
+    };
+
     let solution = serde_json::json!({
         "url": result.url,
         "status": result.status,
-        "response": result.html,
+        "response": response,
         "cookies": result.cookies,
         "userAgent": result.user_agent,
     });
@@ -343,9 +459,42 @@ fn json_response(json: Value) -> Response {
 
 #[tokio::main]
 async fn main() -> Result<(), Error> {
+    // Force the timezone to UTC. The Vercel serverless runtime (AWS Lambda)
+    // has no /etc/localtime or /usr/share/zoneinfo, so iana_time_zone::get_timezone()
+    // fails with "No such file or directory". Setting TZ=UTC makes the iana-time-zone
+    // crate return "UTC" and makes libc's tzset() (used by chrono::Local) use UTC
+    // without needing the zoneinfo database. This must run before any challenge
+    // solving, which reads the host timezone in cfsolve's date_parsing_offsets probe.
+    // SAFETY: this runs at the very start of main(), before any threads are spawned.
+    if std::env::var("TZ").is_err() {
+        unsafe { std::env::set_var("TZ", "UTC") };
+    }
+
+    // Initialize the tracing subscriber so tracing::info!/error! calls
+    // actually emit to stderr (Vercel captures stderr as runtime logs).
+    // Without this, all tracing macros are no-ops — vercel_runtime does
+    // not install a subscriber for you, so every log line is silently
+    // dropped and the Vercel dashboard shows nothing.
+    use tracing_subscriber::EnvFilter;
+    tracing_subscriber::fmt()
+        .with_env_filter(
+            EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info")),
+        )
+        .with_writer(std::io::stderr)
+        .init();
+
     let solver = build_solver();
     let redis = build_redis();
-    let mut config = Config::default();
+    // Read PROXY from the environment. Config::default() hardcodes
+    // `proxy: None` and never consults env vars — unlike the clap-based
+    // CLI in src/main.rs, which reads `PROXY` via #[arg(env = "PROXY")].
+    // Without this, a `PROXY=ss://...` set in Vercel is invisible to the
+    // serverless handler, requests egress directly from Vercel's network,
+    // and cfsolve fails with a network error.
+    let mut config = Config {
+        proxy: std::env::var("PROXY").ok().filter(|s| !s.is_empty()),
+        ..Config::default()
+    };
 
     // Resolve proxy: if PROXY is set to ss://..., start a local SOCKS5 proxy
     // that forwards through the shadowsocks server.
@@ -363,10 +512,19 @@ async fn main() -> Result<(), Error> {
         config.proxy = resolved_proxy;
     }
 
+    // Set MALLOC_ARENA_MAX=1 to reduce glibc memory fragmentation. Each solve
+    // allocates ~100 MB; without this, glibc creates one arena per thread and
+    // keeps the memory mapped. Borrowed from parasol.
+    // SAFETY: single-threaded at this point; the Tokio runtime is built afterwards.
+    if std::env::var("MALLOC_ARENA_MAX").is_err() {
+        unsafe { std::env::set_var("MALLOC_ARENA_MAX", "1") };
+    }
+
     let state = HandlerState {
         solver,
         redis,
         config,
+        solving: Arc::new(Mutex::new(HashMap::new())),
     };
 
     let router = Router::new()

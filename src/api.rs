@@ -29,7 +29,55 @@ pub struct Request {
     pub content_type: String,
     #[serde(default)]
     pub headers: std::collections::HashMap<String, String>,
-    // Unsupported fields are accepted and ignored (logged in dispatch).
+    /// Per-request proxy, matching FlareSolverr's format:
+    /// `{"url": "http://...", "username": "...", "password": "..."}`.
+    /// Overrides the server's default PROXY for this request.
+    #[serde(default)]
+    pub proxy: Option<ProxyConfig>,
+    /// Only return cookies; strip the response body and headers.
+    #[serde(default, rename = "returnOnlyCookies")]
+    pub return_only_cookies: bool,
+    /// Seconds to wait after solving before returning the page.
+    #[serde(default, rename = "waitInSeconds")]
+    pub wait_in_seconds: Option<u64>,
+    // Browser-only fields (accepted but not supported by cfsolve):
+    #[serde(default, rename = "returnScreenshot")]
+    pub return_screenshot: bool,
+    #[serde(default, rename = "disableMedia")]
+    pub disable_media: bool,
+    #[serde(default, rename = "tabs_till_verify")]
+    pub tabs_till_verify: Option<u32>,
+}
+
+/// Per-request or per-session proxy configuration, matching FlareSolverr's format.
+#[derive(Debug, Clone, Deserialize)]
+pub struct ProxyConfig {
+    pub url: String,
+    #[serde(default)]
+    pub username: Option<String>,
+    #[serde(default)]
+    pub password: Option<String>,
+}
+
+impl ProxyConfig {
+    /// Resolve the proxy into a single URL string suitable for cfsolve/wreq.
+    /// If username/password are provided, they are embedded in the URL:
+    /// `http://user:pass@host:port`
+    pub fn to_url(&self) -> String {
+        match (&self.username, &self.password) {
+            (Some(user), Some(pass)) => {
+                // Insert credentials into the URL
+                if let Some(scheme_end) = self.url.find("://") {
+                    let scheme = &self.url[..scheme_end + 3];
+                    let rest = &self.url[scheme_end + 3..];
+                    format!("{scheme}{user}:{pass}@{rest}")
+                } else {
+                    self.url.clone()
+                }
+            }
+            _ => self.url.clone(),
+        }
+    }
 }
 
 /// A cookie supplied by the client in the request body.
@@ -367,6 +415,12 @@ mod tests {
             post_data: String::new(),
             content_type: String::new(),
             headers: Default::default(),
+            proxy: None,
+            return_only_cookies: false,
+            wait_in_seconds: None,
+            return_screenshot: false,
+            disable_media: false,
+            tabs_till_verify: None,
         }
     }
 
