@@ -1,0 +1,195 @@
+name: Nightly
+
+# Triggered on every push to main. Builds both targets in parallel and
+# creates a single draft release tagged "nightly-<short sha>", replacing
+# any previous nightly draft.
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  resolve-sha:
+    name: Resolve version
+    runs-on: ubuntu-22.04
+    outputs:
+      version: ${{ steps.sha.outputs.version }}
+      short_sha: ${{ steps.sha.outputs.short_sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Determine version
+        id: sha
+        run: |
+          SHORT=$(git rev-parse --short HEAD)
+          echo "short_sha=$SHORT" >> "$GITHUB_OUTPUT"
+          echo "version=nightly-$SHORT" >> "$GITHUB_OUTPUT"
+          echo "Nightly version: nightly-$SHORT"
+
+  build:
+    name: Build (${{ matrix.target }})
+    needs: resolve-sha
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: x86_64-unknown-linux-gnu
+            artifact_name: flaresolverr-rs-linux-x86_64
+            tarball_name: flaresolverr-rs-nightly-linux-x86_64.tar.xz
+            build_cmd: cargo build --release
+            binary_path: target/release/flaresolverr-rs
+          - target: aarch64-linux-android
+            artifact_name: flaresolverr-rs-android-arm64
+            tarball_name: flaresolverr-rs-nightly-android-arm64.tar.xz
+            build_cmd: cargo ndk -t arm64-v8a -P 33 -- build --release
+            binary_path: target/aarch64-linux-android/release/flaresolverr-rs
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake libclang-dev clang git unzip llvm-dev
+
+      - name: Set LIBCLANG_PATH
+        run: |
+          LIBCLANG_PATH=$(llvm-config --libdir 2>/dev/null || echo "/usr/lib/llvm-14/lib")
+          echo "LIBCLANG_PATH=$LIBCLANG_PATH" >> "$GITHUB_ENV"
+
+      - name: Clone cfsolve backend
+        run: git clone --depth 1 https://github.com/chris124567/cfsolve.git ../cfsolve
+
+      - name: Patch cfsolve (deobfuscate export)
+        run: |
+          cd ../cfsolve
+          git apply $GITHUB_WORKSPACE/patches/cfsolve-deobfuscate-export.patch
+
+      - name: Rust toolchain
+        run: rustup show
+
+      - name: Add Rust target (aarch64-linux-android)
+        if: matrix.target == 'aarch64-linux-android'
+        run: rustup target add aarch64-linux-android
+
+      - name: Install cargo-ndk
+        if: matrix.target == 'aarch64-linux-android'
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-ndk
+
+      - name: Cache Android NDK r30
+        if: matrix.target == 'aarch64-linux-android'
+        uses: actions/cache@v4
+        with:
+          path: ~/android-ndk-r30
+          key: android-ndk-r30-linux
+
+      - name: Setup Android NDK r30
+        if: matrix.target == 'aarch64-linux-android'
+        run: |
+          if [ -d "$HOME/android-ndk-r30" ]; then
+            echo "NDK r30 found in cache"
+          else
+            echo "Downloading NDK r30..."
+            cd /tmp
+            curl -sLf -o ndk.zip https://dl.google.com/android/repository/android-ndk-r30-linux.zip
+            unzip -q ndk.zip -d "$HOME/"
+          fi
+          echo "ANDROID_NDK_HOME=$HOME/android-ndk-r30" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_ROOT=$HOME/android-ndk-r30" >> "$GITHUB_ENV"
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ". -> target\n../cfsolve -> target"
+          key: nightly-${{ matrix.target }}-ubuntu2404
+
+      - name: Build
+        run: ${{ matrix.build_cmd }}
+
+      - name: Package artifact
+        run: |
+          mkdir -p dist
+          cp ${{ matrix.binary_path }} dist/${{ matrix.artifact_name }}
+          cd dist
+          tar cJf "${{ matrix.tarball_name }}" ${{ matrix.artifact_name }}
+          sha256sum "${{ matrix.artifact_name }}" "${{ matrix.tarball_name }}" > "checksums-${{ matrix.target }}.txt"
+          ls -la
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-${{ matrix.target }}
+          path: |
+            dist/${{ matrix.artifact_name }}
+            dist/${{ matrix.tarball_name }}
+            dist/checksums-${{ matrix.target }}.txt
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    name: Create nightly draft release
+    needs: [resolve-sha, build]
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          pattern: build-*
+          merge-multiple: true
+
+      - name: Delete previous nightly drafts and create new one
+        run: |
+          V="${{ needs.resolve-sha.outputs.version }}"
+          SHORT_SHA="${{ needs.resolve-sha.outputs.short_sha }}"
+          COMMIT_SHA=$(git rev-parse HEAD)
+          cd dist
+
+          echo "=== downloaded artifacts ==="
+          ls -la
+
+          # Merge per-target checksums into one file
+          cat checksums-*.txt > "checksums-nightly.txt"
+          rm -f checksums-*.txt
+
+          echo "=== final release artifacts ==="
+          ls -la
+
+          # Delete ALL previous nightly-* draft releases (only one nightly at a time)
+          echo "Deleting previous nightly drafts..."
+          gh release list --repo cestrenium/flaresolverr-rs --json tagName,isDraft \
+            --jq '[.[] | select(.isDraft and (.tagName | startswith("nightly-")))] | .[].tagName' \
+            | while read -r tag; do
+                echo "  deleting: $tag"
+                gh release delete "$tag" --repo cestrenium/flaresolverr-rs --yes || true
+              done
+
+          # Create the new nightly draft release
+          gh release create "$V" \
+            --draft \
+            --generate-notes \
+            --target "$COMMIT_SHA" \
+            --title "Nightly ($SHORT_SHA)" \
+            --notes "Automated nightly build from commit $COMMIT_SHA" \
+            flaresolverr-rs-linux-x86_64 \
+            flaresolverr-rs-nightly-linux-x86_64.tar.xz \
+            flaresolverr-rs-android-arm64 \
+            flaresolverr-rs-nightly-android-arm64.tar.xz \
+            checksums-nightly.txt
+          echo "Nightly draft release $V created."
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

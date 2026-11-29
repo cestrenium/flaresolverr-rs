@@ -1,9 +1,6 @@
 name: Release
 
 on:
-  push:
-    branches: [main]
-    tags: ['v0.*.*']
   workflow_dispatch:
     inputs:
       version:
