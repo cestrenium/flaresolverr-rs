@@ -1,8 +1,0 @@
-target/
-.github/
-tests/
-download/
-skills/
-upload/
-scripts/auth_gh.py
-.vercel/

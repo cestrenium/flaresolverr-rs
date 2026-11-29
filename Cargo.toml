@@ -5,11 +5,11 @@ edition = "2024"
 description = "FlareSolverr-compatible API server backed by cfsolve (no real browser)"
 license = "MIT"
 repository = "https://github.com/cestrenium/flaresolverr-rs"
-default-run = "main"
+default-run = "flaresolverr-rs"
 
 [[bin]]
-name = "main"
-path = "api/main.rs"
+name = "flaresolverr-rs"
+path = "src/main.rs"
 
 [lib]
 name = "flaresolverr_rs"
@@ -59,9 +59,6 @@ dashmap = "6"
 
 # Async trait support for the dyn-safe Solver abstraction
 async-trait = "0.1"
-
-# Vercel serverless runtime (v2 with axum support)
-vercel_runtime = { version = "2.4", features = ["axum"] }
 
 # Shadowsocks proxy support (for --proxy ss:// URLs)
 shadowsocks = "1.25"
