@@ -10,9 +10,16 @@ name: Deploy to Vercel
 #   VERCEL_PROJECT_ID  — prj_rxBTwJRTbcQAgDmXk5cwKmv7dRRT
 
 on:
-  push:
-    branches: [serverless]
   workflow_dispatch:
+    inputs:
+      environment:
+        description: 'Vercel environment'
+        required: false
+        type: choice
+        options:
+          - production
+          - preview
+        default: production
 
 permissions:
   contents: read
@@ -66,7 +73,12 @@ jobs:
           VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
 
       - name: Deploy
-        run: vercel deploy --prebuilt --prod --regions sin1 --token="${{ secrets.VERCEL_TOKEN }}"
+        run: |
+          if [ "${{ inputs.environment }}" = "production" ]; then
+            vercel deploy --prebuilt --prod --regions sin1 --token="${{ secrets.VERCEL_TOKEN }}"
+          else
+            vercel deploy --prebuilt --regions sin1 --token="${{ secrets.VERCEL_TOKEN }}"
+          fi
         env:
           VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
           VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
