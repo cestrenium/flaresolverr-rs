@@ -182,7 +182,12 @@ async fn handle_command(req: &FsRequest, state: &HandlerState) -> Result<Value, 
                 .redis
                 .as_ref()
                 .ok_or(ApiError::Internal("Redis not configured".into()))?;
-            let proxy = state.config.proxy.clone();
+            // Per-session proxy: request.proxy takes precedence, else server default.
+            let proxy = if let Some(req_proxy) = &req.proxy {
+                Some(req_proxy.to_url())
+            } else {
+                state.config.proxy.clone()
+            };
             let id = redis
                 .create(req.session.clone(), req.session_ttl_minutes, proxy)
                 .await?;
@@ -237,7 +242,7 @@ async fn handle_request(
 ) -> Result<Value, ApiError> {
     req.validate()?;
 
-    let (proxy, existing_cookies) = if let Some(sid) = &req.session {
+    let (mut proxy, existing_cookies) = if let Some(sid) = &req.session {
         let redis = state
             .redis
             .as_ref()
@@ -247,6 +252,11 @@ async fn handle_request(
     } else {
         (state.config.proxy.clone(), Vec::new())
     };
+
+    // Per-request proxy overrides everything (FlareSolverr behavior).
+    if let Some(req_proxy) = &req.proxy {
+        proxy = Some(req_proxy.to_url());
+    }
 
     let options = SolveOptions { proxy: proxy.clone() };
     let ua = state
@@ -276,10 +286,21 @@ async fn handle_request(
             && result.status != 429
             && result.status != 503
         {
+            // waitInSeconds on the cookie-replay fast path.
+            if let Some(secs) = req.wait_in_seconds {
+                if secs > 0 && secs <= 60 {
+                    tokio::time::sleep(Duration::from_secs(secs)).await;
+                }
+            }
+            let response = if req.return_only_cookies {
+                String::new()
+            } else {
+                result.html
+            };
             let solution = serde_json::json!({
                 "url": result.url,
                 "status": result.status,
-                "response": result.html,
+                "response": response,
                 "cookies": existing_cookies,
                 "userAgent": ua,
             });
@@ -322,10 +343,20 @@ async fn handle_request(
             && result.status != 429
             && result.status != 503
         {
+            if let Some(secs) = req.wait_in_seconds {
+                if secs > 0 && secs <= 60 {
+                    tokio::time::sleep(Duration::from_secs(secs)).await;
+                }
+            }
+            let response = if req.return_only_cookies {
+                String::new()
+            } else {
+                result.html
+            };
             let solution = serde_json::json!({
                 "url": result.url,
                 "status": result.status,
-                "response": result.html,
+                "response": response,
                 "cookies": existing_cookies,
                 "userAgent": ua,
             });
@@ -366,10 +397,24 @@ async fn handle_request(
         redis.store_cookies(sid, result.cookies.clone()).await?;
     }
 
+    // waitInSeconds: wait after solving before returning.
+    if let Some(secs) = req.wait_in_seconds {
+        if secs > 0 && secs <= 60 {
+            tokio::time::sleep(Duration::from_secs(secs)).await;
+        }
+    }
+
+    // returnOnlyCookies: strip the response body.
+    let response = if req.return_only_cookies {
+        String::new()
+    } else {
+        result.html
+    };
+
     let solution = serde_json::json!({
         "url": result.url,
         "status": result.status,
-        "response": result.html,
+        "response": response,
         "cookies": result.cookies,
         "userAgent": result.user_agent,
     });
