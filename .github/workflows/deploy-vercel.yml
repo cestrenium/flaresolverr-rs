@@ -1,6 +1,6 @@
 name: Deploy to Vercel
 
-# Builds the Rust binary on an Ubuntu runner with cmake/clang installed,
+# Builds the Rust binary on an Ubuntu runner with cmake/clang/zig installed,
 # then deploys as a pre-built Vercel function. This avoids Vercel's own
 # build system, which cannot install cmake/clang for BoringSSL (btls-sys).
 #
@@ -30,10 +30,15 @@ jobs:
       - name: Install system dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y cmake libclang-dev clang llvm-dev
+          sudo apt-get install -y cmake libclang-dev clang llvm-dev python3-pip
 
       - name: Set LIBCLANG_PATH
         run: echo "LIBCLANG_PATH=$(llvm-config --libdir)" >> "$GITHUB_ENV"
+
+      - name: Install Zig and cargo-zigbuild
+        run: |
+          pip3 install ziglang
+          cargo install cargo-zigbuild
 
       - name: Install Vercel CLI
         run: npm install -g vercel@latest

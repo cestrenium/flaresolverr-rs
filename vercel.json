@@ -1,7 +1,6 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "installCommand": "true",
-  "buildCommand": "export LIBCLANG_PATH=$(llvm-config --libdir 2>/dev/null || echo /usr/lib64/llvm) && cargo build --release",
   "rewrites": [
     { "source": "/(.*)", "destination": "/api/main" }
   ]
