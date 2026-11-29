@@ -17,7 +17,7 @@ pub mod shadowsocks_proxy;
 
 /// Package version, reported in every API response's `version` field.
 /// Follows `v0.x.x`.
-pub const VERSION: &str = "v0.1.9";
+pub const VERSION: &str = "v0.1.10";
 
 /// Shared application state, passed to every axum handler via `axum::State`.
 #[derive(Clone)]

@@ -30,15 +30,15 @@ jobs:
       - name: Install system dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y cmake libclang-dev clang llvm-dev python3-pip
+          sudo apt-get install -y cmake libclang-dev clang llvm-dev
 
       - name: Set LIBCLANG_PATH
         run: echo "LIBCLANG_PATH=$(llvm-config --libdir)" >> "$GITHUB_ENV"
 
-      - name: Install Zig and cargo-zigbuild
-        run: |
-          pip3 install ziglang
-          cargo install cargo-zigbuild
+      - name: Install cargo-zigbuild and Zig
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-zigbuild,zig
 
       - name: Install Vercel CLI
         run: npm install -g vercel@latest
