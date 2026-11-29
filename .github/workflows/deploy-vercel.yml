@@ -1,28 +1,18 @@
 name: Deploy to Vercel
 
-# Builds the Rust binary in CI (Amazon Linux 2023, matching the Lambda
-# runtime) and deploys it as a pre-built Vercel function using the Build
-# Output API. This avoids Vercel's build system, which cannot install
-# cmake/clang for the BoringSSL (btls-sys) build.
+# Builds the Rust binary on an Ubuntu runner with cmake/clang installed,
+# then deploys as a pre-built Vercel function. This avoids Vercel's own
+# build system, which cannot install cmake/clang for BoringSSL (btls-sys).
 #
 # Required GitHub secrets:
-#   VERCEL_TOKEN       — Vercel access token (create at vercel.com/account/tokens)
-#   VERCEL_ORG_ID      — Team/org ID (team_pCZKpWemUipiOvYlLpjD0tFZ)
-#   VERCEL_PROJECT_ID  — Project ID (prj_rxBTwJRTbcQAgDmXk5cwKmv7dRRT)
+#   VERCEL_TOKEN       — vercel.com/account/tokens
+#   VERCEL_ORG_ID      — team_pCZKpWemUipiOvYlLpjD0tFZ
+#   VERCEL_PROJECT_ID  — prj_rxBTwJRTbcQAgDmXk5cwKmv7dRRT
 
 on:
   push:
     branches: [serverless]
   workflow_dispatch:
-    inputs:
-      environment:
-        description: 'Vercel environment'
-        required: false
-        type: choice
-        options:
-          - production
-          - preview
-        default: production
 
 permissions:
   contents: read
@@ -31,102 +21,47 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  build:
-    name: Build binary (Amazon Linux 2023)
-    runs-on: ubuntu-latest
-    container:
-      image: amazonlinux:2023
+  deploy:
+    name: Build and deploy to Vercel
+    runs-on: ubuntu-24.04
     steps:
+      - uses: actions/checkout@v4
+
       - name: Install system dependencies
         run: |
-          dnf install -y git cmake clang clang-devel llvm-devel tar gzip xz findutils
+          sudo apt-get update
+          sudo apt-get install -y cmake libclang-dev clang llvm-dev
 
-      - uses: actions/checkout@v4
-
-      - name: Install Rust
-        run: |
-          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
-          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
-
-      - name: Build release binary
-        run: |
-          export LIBCLANG_PATH=$(llvm-config --libdir 2>/dev/null || echo /usr/lib64/llvm)
-          cargo build --release
-
-      - name: Verify binary
-        run: |
-          file target/release/main
-          ls -lh target/release/main
-
-      - name: Upload binary
-        uses: actions/upload-artifact@v4
-        with:
-          name: bootstrap-binary
-          path: target/release/main
-          if-no-files-found: error
-          retention-days: 1
-
-  deploy:
-    name: Deploy to Vercel
-    needs: build
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: '20'
-
-      - name: Download binary
-        uses: actions/download-artifact@v4
-        with:
-          name: bootstrap-binary
-          path: ./downloaded
-
-      - name: Create Vercel Build Output
-        run: |
-          mkdir -p .vercel/output/functions/api/main.func
-
-          # Place the pre-built binary as the Lambda bootstrap.
-          # vercel_runtime implements the Lambda Runtime API, so the binary
-          # runs as a provided.al2023 custom Lambda runtime.
-          mv downloaded/main .vercel/output/functions/api/main.func/bootstrap
-          chmod +x .vercel/output/functions/api/main.func/bootstrap
-
-          # Function config: provided runtime (custom Lambda runtime).
-          # memory: 1024 MB (Hobby max), maxDuration: 60s (Hobby max).
-          cat > .vercel/output/functions/api/main.func/.vc-config.json << 'CONFIG'
-          {
-            "runtime": "provided.al2023",
-            "memory": 1024,
-            "maxDuration": 60
-          }
-          CONFIG
-
-          # Top-level output config: rewrite all paths to the function.
-          cat > .vercel/output/config.json << 'CONFIG'
-          {
-            "version": 3,
-            "routes": [
-              {"src": "/(.*)", "dest": "/api/main"}
-            ]
-          }
-          CONFIG
-
-          echo "=== Output structure ==="
-          find .vercel/output -type f -exec ls -lh {} \;
+      - name: Set LIBCLANG_PATH
+        run: echo "LIBCLANG_PATH=$(llvm-config --libdir)" >> "$GITHUB_ENV"
 
       - name: Install Vercel CLI
         run: npm install -g vercel@latest
 
-      - name: Deploy
+      - name: Verify Vercel project access
         run: |
-          if [ "${{ inputs.environment || 'production' }}" = "production" ]; then
-            vercel deploy --prebuilt --prod --yes --token="${{ secrets.VERCEL_TOKEN }}"
-          else
-            vercel deploy --prebuilt --yes --token="${{ secrets.VERCEL_TOKEN }}"
-          fi
+          vercel pull --yes --environment=production \
+            --token="${{ secrets.VERCEL_TOKEN }}" \
+            || {
+              echo "::error::Cannot access Vercel project."
+              echo "Ensure these GitHub secrets are set correctly:"
+              echo "  VERCEL_TOKEN       — create at vercel.com/account/tokens"
+              echo "  VERCEL_ORG_ID      — team_pCZKpWemUipiOvYlLpjD0tFZ"
+              echo "  VERCEL_PROJECT_ID  — prj_rxBTwJRTbcQAgDmXk5cwKmv7dRRT"
+              exit 1
+            }
+        env:
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+
+      - name: Build
+        run: vercel build --prod --token="${{ secrets.VERCEL_TOKEN }}"
+        env:
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+
+      - name: Deploy
+        run: vercel deploy --prebuilt --prod --regions sin1 --token="${{ secrets.VERCEL_TOKEN }}"
         env:
           VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
           VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
